@@ -552,7 +552,7 @@ static void cutCbsByDepartmentPolygon(Map input,Connection pgConnection, Connect
     def department = input.department as String
     def extractionEnvelopeGeometry = getDepartmentGeometry(new Sql(pgConnection), projectionCode, department)
     h2Sql.executeUpdate("""
-        UPDATE ISOPHONES SET THE_GEOM = ST_Multi(ST_Intersection(THE_GEOM, $extractionEnvelopeGeometry))
+        UPDATE ISOPHONES SET THE_GEOM = ST_Multi(ST_CollectionExtract(ST_Intersection(THE_GEOM, $extractionEnvelopeGeometry), 3))
     """)
     // Remove empty geometries
     h2Sql.executeUpdate("""

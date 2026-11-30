@@ -525,18 +525,18 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
 static void uploadOptionalTables(Connection h2Connection, Connection pgConnection, String uueid, List<String> posSols,Map input) {
 
     if(input.containsKey("upload_receivers_level") ? input.upload_receivers_level as Boolean : false) {
-        def tableExists = JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.RECEIVERS_LEVEL_POS")
+        def tableExists = JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.receivers_level_pos")
         for (pos_sol in posSols) {
             String tableName = getReceiversLevelsTableName(pos_sol)
             if (tableExists) {
                 runSqlQuery(pgConnection, """
-                    DELETE FROM cbs_uge_output.RECEIVERS_LEVEL_POS where uueid = '$uueid' and pos_sol='$pos_sol';
+                    DELETE FROM cbs_uge_output.receivers_level_pos where uueid = '$uueid' and pos_sol='$pos_sol';
                 """)
             }
             try (Statement st = h2Connection.createStatement()
-                 ResultSet rs = st.executeQuery("""SELECT '$uueid' uueid, $pos_sol pos_sol, * FROM $tableName""")) {
+                 ResultSet rs = st.executeQuery("""SELECT '$uueid' uueid, '$pos_sol' pos_sol, * FROM $tableName""")) {
                 PostGISUtilities.copyResultSetToDatabase(h2Connection, rs, pgConnection,
-                        "cbs_uge_output.RECEIVERS_LEVEL_POS", false, batchSize)
+                        "cbs_uge_output.receivers_level_pos", false, batchSize)
             }
         }
         if(!tableExists) {
@@ -1212,7 +1212,7 @@ static def generateReceivers(Geometry extractionEnvelopeGeometry, Connection h2C
             fence                           : extractionEnvelopeGeometry,
             tableBuilding                   : "BUILDINGS",
             sourcesTableName                : "DELAUNAY_SRC_TABLE",
-            maxCellDist                     : 1200,
+            maxCellDist                     : 300,
             skipCellNoSourcesMinimalDistance: 2 * (mainConfiguration.confmaxsrcdist as Double),
             maxArea                         : 500,
             height                          : 4,
@@ -1220,7 +1220,7 @@ static def generateReceivers(Geometry extractionEnvelopeGeometry, Connection h2C
             isoSurfaceInBuildings           : true,
             exportTrianglesGeometries       : true,
             "buildingBuffer"                : distanceDelaunayFromFacade,
-            roadWidth                       : 1,
+            roadWidth                       : 3,
             fenceNegativeBuffer             : 0],
             subSteps)
 
