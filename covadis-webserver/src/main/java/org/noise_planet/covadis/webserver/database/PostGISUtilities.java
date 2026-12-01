@@ -14,6 +14,8 @@ package org.noise_planet.covadis.webserver.database;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import it.unimi.dsi.fastutil.longs.LongHash;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import org.h2gis.api.ProgressVisitor;
 import org.h2gis.utilities.*;
 import org.h2gis.utilities.dbtypes.DBTypes;
@@ -31,6 +33,7 @@ import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class PostGISUtilities {
 
@@ -69,25 +72,25 @@ public class PostGISUtilities {
      * @param precision       The decimal digits parameters control how much precision is stored in the output
      * @param precisionZ      The decimal digits for Z coordinate precision
      */
-    public static void fetchDemTable(Connection pgConnection, Connection h2Connection, String pgTableName,
-                              String h2TableName, String wktFilter, ProgressVisitor progressVisitor, int precision, int precisionZ) throws SQLException, ParseException {
+    public static void fetchDemTable(Connection pgConnection, Connection h2Connection,
+                                     String pgTableName, String h2TableName, String wktFilter,
+                                     ProgressVisitor progressVisitor, int precision, int precisionZ,
+                                     LongSet seenCoordinates) throws Exception {
 
-
-        String tempTableName = "TEMP_" + h2TableName + "_" + System.currentTimeMillis();
-        if(!JDBCUtilities.tableExists(pgConnection, pgTableName)) {
+        if (!JDBCUtilities.tableExists(pgConnection, pgTableName)) {
             throw new IllegalArgumentException("Source table does not exist: " + pgTableName);
         }
 
         GeometryMetaData metaData =
                 GeometryTableUtilities.getMetaData(pgConnection, pgTableName, "the_geom");
-        // Ensure H2 table exists (Storing as GEOMETRY for H2GIS support)
+
+        // Ensure Target H2 table exists (Do NOT drop or rebuild the index here)
         try (Statement h2Stmt = h2Connection.createStatement()) {
-            h2Stmt.execute("CREATE TABLE IF NOT EXISTS %s (pk serial, the_geom %s)".formatted(h2TableName, metaData.getSQL()));
-            // Remove previous spatial index
-            h2Stmt.execute("DROP INDEX IF EXISTS %s_geom_idx".formatted(h2TableName));
-            // Create a temporary table for bulk loading (no indexes = fast)
-            h2Stmt.execute("CREATE TABLE %s (the_geom %s)".formatted(tempTableName, metaData.getSQL()));
+            h2Stmt.execute(String.format("CREATE TABLE IF NOT EXISTS %s (pk serial, the_geom %s)",
+                    h2TableName, metaData.getSQL()));
         }
+
+
 
         // Count the expected number of blocks
 
@@ -105,76 +108,87 @@ public class PostGISUtilities {
 
         ProgressVisitor subProcess = progressVisitor.subProcess(expectedBlocks);
 
-        // Prepare PostGIS query (Grouping points into TWKB chunks)
+        // Stream grouped TWKB blocks from PostGIS
+        // Use the bounding box operator '&&' alongside ST_Intersects so PostGIS hits its GiST index
         String pgSql = String.format("""
-         SELECT ST_AsTWKB(ST_Collect(the_geom), ?, ?) as chunk_twkb FROM
-          (SELECT the_geom, (row_number() OVER ()) / 1000 as group_id FROM %s WHERE ST_Intersects(the_geom, ?::geometry)) t
-           GROUP BY group_id""", pgTableName);
+            SELECT ST_AsTWKB(ST_Collect(the_geom), ?, ?) AS chunk_twkb FROM
+              (SELECT the_geom, (row_number() OVER ()) / 1000 AS group_id 
+               FROM %s 
+               WHERE the_geom && ?::geometry AND ST_Intersects(the_geom, ?::geometry)) t
+            GROUP BY group_id
+        """, pgTableName);
 
-        // Prepare H2 Insert query
-        String h2Sql = MessageFormat.format("INSERT INTO {0} (the_geom) VALUES (?)",
-                tempTableName);
+        // Direct insert into target table (no temp table, no EXCEPT)
+        String h2Sql = String.format("INSERT INTO %s (the_geom) VALUES (?)", h2TableName);
 
         TWKBReader twkbReader = new TWKBReader();
         twkbReader.setGeometryFactory(new GeometryFactory(new PrecisionModel(), metaData.getSRID()));
 
-        try (PreparedStatement pgPs = pgConnection.prepareStatement(pgSql); PreparedStatement h2Ps =
-                h2Connection.prepareStatement(h2Sql)) {
+        // Scale factor for converting doubles to discrete integers
+        double scale = Math.pow(10, precision);
+
+        // Disable autocommit for fast batch writes
+        boolean originalAutoCommit = h2Connection.getAutoCommit();
+        h2Connection.setAutoCommit(false);
+
+        try (PreparedStatement pgPs = pgConnection.prepareStatement(pgSql);
+             PreparedStatement h2Ps = h2Connection.prepareStatement(h2Sql)) {
 
             pgPs.setInt(1, precision);
             pgPs.setInt(2, precisionZ);
             pgPs.setString(3, wktFilter);
+            pgPs.setString(4, wktFilter);
+            pgPs.setFetchSize(500); // Stream chunks over the network instead of loading all in RAM
 
             try (ResultSet rs = pgPs.executeQuery()) {
-                int batchSize = 0;
+                int batchCount = 0;
 
                 while (rs.next()) {
                     byte[] twkbBytes = rs.getBytes("chunk_twkb");
                     if (twkbBytes == null) continue;
 
-                    // Decode chunk (MultiPoint because of ST_Collect)
                     Geometry decoded = twkbReader.read(twkbBytes);
 
-                    if (decoded instanceof MultiPoint multiPoint) {
-                        for (int i = 0; i < multiPoint.getNumGeometries(); i++) {
-                            Point p = (Point) multiPoint.getGeometryN(i);
+                    int numGeom = decoded.getNumGeometries();
+                    for (int i = 0; i < numGeom; i++) {
+                        Point p = (Point) decoded.getGeometryN(i);
 
-                            // H2 requires the geometry object (JTS Point works with H2 driver)
-                            h2Ps.setObject(1, p);
-                            h2Ps.addBatch();
-                            batchSize++;
+                        // Pack rounded X, Y coordinates into a single 64-bit primitive long
+                        long key = packCoordinates(p.getX(), p.getY(), scale);
 
-                            // Execute batch every 1000 sub-points
-                            if (batchSize % 1000 == 0) {
-                                h2Ps.executeBatch();
-                            }
+                        // FastUtil's .add() returns true if the key was NOT present
+                        // If it returns false, it's a boundary duplicate: skip it
+                        if (seenCoordinates != null && !seenCoordinates.add(key)) {
+                            continue;
+                        }
+
+                        h2Ps.setObject(1, p);
+                        h2Ps.addBatch();
+                        batchCount++;
+
+                        // Flush batch periodically
+                        if (batchCount % 2000 == 0) {
+                            h2Ps.executeBatch();
                         }
                     }
                     subProcess.endStep();
                 }
-                h2Ps.executeBatch(); // Final flush
+                h2Ps.executeBatch(); // Final batch flush
+                h2Connection.commit(); // Commit once per department
             }
+        } finally {
+            h2Connection.setAutoCommit(originalAutoCommit);
         }
+    }
 
-
-        // 4. Move unique points from Temp to Target
-        // EXCEPT automatically handles internal duplicates in tempTableName
-        // AND existing duplicates in h2TableName.
-        String mergeSql = String.format(
-                "INSERT INTO %s (the_geom) " +
-                        "SELECT the_geom FROM %s " +
-                        "EXCEPT " +
-                        "SELECT the_geom FROM %s", h2TableName, tempTableName, h2TableName);
-
-        try (Statement h2Stmt = h2Connection.createStatement()) {
-            h2Stmt.execute(mergeSql);
-            h2Stmt.execute(String.format("DROP TABLE %s", tempTableName));
-
-            // 5. Create/Update Spatial Index
-            // In H2GIS, creating an index on an existing populated table is much faster
-            // than updating the index for every row during insertion.
-            h2Stmt.execute("CREATE SPATIAL INDEX IF NOT EXISTS " + h2TableName + "_geom_idx ON " + h2TableName + "(the_geom)");
-        }
+    /**
+     * Packs rounded (X, Y) coordinates into a 64-bit primitive long.
+     * Fits any meter-based CRS (e.g. Lambert-93, UTM) and WGS84 with millimeter/centimeter precision.
+     */
+    public static long packCoordinates(double x, double y, double scale) {
+        long ix = Math.round(x * scale);
+        long iy = Math.round(y * scale);
+        return (ix << 32) | (iy & 0xFFFFFFFFL);
     }
 
     /**

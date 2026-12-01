@@ -4,6 +4,8 @@ import com.zaxxer.hikari.HikariDataSource
 import groovy.sql.Sql
 import groovy.transform.CompileStatic
 import groovy.transform.Field
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import it.unimi.dsi.fastutil.longs.LongSet
 import org.h2.value.ValueGeometry
 import org.h2gis.api.EmptyProgressVisitor
 import org.h2gis.api.ProgressVisitor
@@ -1298,10 +1300,17 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
     // cm precision
     def zPrecision = 2
     // cm precision
+
+    LongSet seenCoordinates = new LongOpenHashSet(15_000_000);
     bdAltiTableName.forEach { tableName ->
+        logger.info("Fetch DEM from table {} and merge into local DEM table..", "bd_alti.${tableName}")
         PostGISUtilities.fetchDemTable(pgConnection, h2Connection, "bd_alti.${tableName}",
-                "DEM", extractionEnvelopeGeometry, subProgress, xyPrecision, zPrecision)
+                "DEM", extractionEnvelopeGeometry, subProgress, xyPrecision, zPrecision, seenCoordinates)
     }
+
+    // Free memory as the set is no longer needed
+    seenCoordinates.clear();
+    seenCoordinates = null;
 
     int numPoints = JDBCUtilities.getRowCount(h2Connection, "DEM")
     logger.info("Fetched {} DEM points", numPoints)
