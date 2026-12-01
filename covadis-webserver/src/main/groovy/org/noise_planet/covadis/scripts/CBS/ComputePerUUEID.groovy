@@ -12,6 +12,9 @@ import org.h2gis.api.ProgressVisitor
 import org.h2gis.utilities.GeometryMetaData
 import org.h2gis.utilities.GeometryTableUtilities
 import org.h2gis.utilities.JDBCUtilities
+import org.h2gis.utilities.TableLocation
+import org.h2gis.utilities.dbtypes.DBTypes
+import org.h2gis.utilities.dbtypes.DBUtils
 import org.locationtech.jts.geom.Geometry
 import org.locationtech.jts.io.twkb.TWKBWriter
 import org.noise_planet.covadis.webserver.database.PostGISUtilities
@@ -1312,6 +1315,10 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
     seenCoordinates.clear();
     seenCoordinates = null;
 
+    // Create spatial index
+    logger.info("Create spatial index on DEM..")
+    JDBCUtilities.createSpatialIndex(h2Connection, TableLocation.parse("DEM",  DBTypes.H2GIS), "THE_GEOM")
+
     int numPoints = JDBCUtilities.getRowCount(h2Connection, "DEM")
     logger.info("Fetched {} DEM points", numPoints)
     // Enhance DEM points with orography and hydrography ruptures lines
@@ -1504,6 +1511,10 @@ static def processLandCover(Map input,Connection pgConnection, String extraction
     // Apply projection to the table (if issues with copy or table is empty)
     def srid = Generate_roads_sources.getSRIDFromTableExtensionName()[input.projectionName]
     DataBaseUtilities.parseScript("CALL UpdateGeometrySRID('LANDCOVER', 'THE_GEOM', $srid)", h2Connection, new EmptyProgressVisitor(), logger)
+
+    logger.info("About to enrich landcover, LANDCOVER srid: {}, RAILS_FOR_DEM srid: {}",
+            GeometryTableUtilities.getSRID(h2Connection, "LANDCOVER"),
+            GeometryTableUtilities.getSRID(h2Connection, "RAILS_FOR_DEM"))
 
     // Update landcover with train tracks
     ScriptUtilities.execScript(new Enrich_Landcover_with_rail(),h2Connection, [
