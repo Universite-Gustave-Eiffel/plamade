@@ -1351,11 +1351,16 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
         DROP TABLE HYDROGRAPHIC;            
         """, h2Connection, new EmptyProgressVisitor(), logger)
 
+    def srid = Generate_roads_sources.getSRIDFromTableExtensionName()[input.projectionName]
+
+
     // Fetch train tracks
     try( Statement st = pgConnection.createStatement()
          ResultSet rs = st.executeQuery("""SELECT * FROM cbs_uge_output.ferroviaire_troncon_${input.projectionName} WHERE ST_Intersects(the_geom, '${extractionEnvelopeGeometry}'::geometry) and pos_sol = '0'""" as String)) {
         PostGISUtilities.copyResultSetToDatabase(pgConnection, rs, h2Connection, "RAILS_FOR_DEM", true, batchSize)
     }
+
+    DataBaseUtilities.parseScript("CALL UpdateGeometrySRID('RAILS_FOR_DEM', 'THE_GEOM', $srid)", h2Connection, new EmptyProgressVisitor(), logger)
 
     ScriptUtilities.execScript(new Enrich_DEM_with_rail(), h2Connection, [inputDEM: "DEM",
                                                                           inputRail: "RAILS_FOR_DEM"], new EmptyProgressVisitor())
@@ -1375,7 +1380,6 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
         PostGISUtilities.copyResultSetToDatabase(pgConnection, rs, h2Connection, "ROADS_FOR_DEM", true, batchSize)
     }
 
-    def srid = Generate_roads_sources.getSRIDFromTableExtensionName()[input.projectionName]
     ScriptUtilities.execScript(new Enrich_DEM_with_road(), h2Connection, [inputDEM: "DEM", inputRoad: "ROADS_FOR_DEM", roadWidth : "WIDTH", outputSuffix: "ENRICHED", inputSRID: srid], new EmptyProgressVisitor())
 
     DataBaseUtilities.parseScript("""
@@ -1512,18 +1516,25 @@ static def processLandCover(Map input,Connection pgConnection, String extraction
     def srid = Generate_roads_sources.getSRIDFromTableExtensionName()[input.projectionName]
     DataBaseUtilities.parseScript("CALL UpdateGeometrySRID('LANDCOVER', 'THE_GEOM', $srid)", h2Connection, new EmptyProgressVisitor(), logger)
 
-    logger.info("About to enrich landcover, LANDCOVER srid: {}, RAILS_FOR_DEM srid: {}",
-            GeometryTableUtilities.getSRID(h2Connection, "LANDCOVER"),
-            GeometryTableUtilities.getSRID(h2Connection, "RAILS_FOR_DEM"))
+    if(JDBCUtilities.getRowCount(h2Connection, "RAILS_FOR_DEM") > 0) {
+        logger.info("About to enrich landcover, LANDCOVER srid: {}, RAILS_FOR_DEM srid: {}",
+                GeometryTableUtilities.getSRID(h2Connection, "LANDCOVER"),
+                GeometryTableUtilities.getSRID(h2Connection, "RAILS_FOR_DEM"))
 
-    // Update landcover with train tracks
-    ScriptUtilities.execScript(new Enrich_Landcover_with_rail(),h2Connection, [
-            inputLandcover:"LANDCOVER",
-            gColumn : "G",
-            inputRail: "RAILS_FOR_DEM",
-            railWidth : "",
+        // Update landcover with train tracks
+        ScriptUtilities.execScript(new Enrich_Landcover_with_rail(), h2Connection, [
+                inputLandcover: "LANDCOVER",
+                gColumn       : "G",
+                inputRail     : "RAILS_FOR_DEM",
+                railWidth     : "",
 
-    ])
+        ])
+    } else {
+        runSqlQuery(h2Connection, """
+            -- No rails for LANDCOVER_ENRICHED
+            ALTER TABLE LANDCOVER RENAME TO LANDCOVER_ENRICHED;
+        """)
+    }
 }
 
 /**
