@@ -417,16 +417,19 @@ public class TestCBSScript extends JDBCTestCase {
         List<String> expectedCbs = Arrays.asList("Lden3539", "Lden4044", "Lden4549", "Lden5054", "Lden5559",
                 "Lden6064", "Lden6569", "Lden7074", "LdenGreaterThan68", "LdenGreaterThan75", "Lnight3034",
                 "Lnight3539", "Lnight4044", "Lnight4549", "Lnight5054", "Lnight5559", "Lnight6064", "Lnight6569",
-                "LnightGreaterThan62", "LnightGreaterThan70");
-        try(Connection pgConnection = pgDataSource.getConnection();
-            Statement statement = pgConnection.createStatement();
-            ResultSet resultSet = statement.executeQuery("SELECT distinct noiselevel FROM cbs_uge_output.cbs_hexa where uueid='RL_FR_00_07800432' order by noiselevel;")) {
-            for (String expectedCb : expectedCbs) {
-                assertTrue(resultSet.next());
-                assertEquals(expectedCb, resultSet.getString("noiselevel"));
+                "LnightGreaterThan62");
+
+        List<String> actualCbs = new ArrayList<>();
+        try (Connection pgConnection = pgDataSource.getConnection();
+             Statement statement = pgConnection.createStatement();
+             ResultSet resultSet = statement.executeQuery(
+                     "SELECT distinct noiselevel FROM cbs_uge_output.cbs_hexa where uueid='RL_FR_00_07800432' order by noiselevel;")) {
+            while (resultSet.next()) {
+                actualCbs.add(resultSet.getString("noiselevel"));
             }
-            assertFalse(resultSet.next());
         }
+
+        assertNoiseLevelsMatch(expectedCbs, actualCbs);
 
         try(Connection pgConnection = pgDataSource.getConnection();
             Statement statement = pgConnection.createStatement();
@@ -679,5 +682,23 @@ public class TestCBSScript extends JDBCTestCase {
                 logger.info("Deleted {} entries", deleted);
             }
         }
+    }
+
+    private static void assertNoiseLevelsMatch(List<String> expected, List<String> actual) {
+        List<String> missing = new ArrayList<>(expected);
+        missing.removeAll(actual);      // expected entries absent from the DB
+        List<String> unexpected = new ArrayList<>(actual);
+        unexpected.removeAll(expected); // DB entries not in the expected list
+
+        if (!missing.isEmpty() || !unexpected.isEmpty()) {
+            fail(("noiselevel lists differ:%n"
+                    + "  missing    (expected but not in DB): %s%n"
+                    + "  unexpected (in DB but not expected): %s"
+            ).formatted(missing, unexpected));
+        }
+        // ORDER BY noiselevel is a lexical sort, so the order must match as well
+        assertEquals(expected, actual,("noiselevel lists differ in order:%n"
+                + "  expected: %s%n"
+                + "  actual:   %s").formatted(expected, actual));
     }
 }

@@ -4,12 +4,17 @@ import com.zaxxer.hikari.HikariDataSource
 import groovy.sql.Sql
 import groovy.transform.CompileStatic
 import groovy.transform.Field
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import it.unimi.dsi.fastutil.longs.LongSet
 import org.h2.value.ValueGeometry
 import org.h2gis.api.EmptyProgressVisitor
 import org.h2gis.api.ProgressVisitor
 import org.h2gis.utilities.GeometryMetaData
 import org.h2gis.utilities.GeometryTableUtilities
 import org.h2gis.utilities.JDBCUtilities
+import org.h2gis.utilities.TableLocation
+import org.h2gis.utilities.dbtypes.DBTypes
+import org.h2gis.utilities.dbtypes.DBUtils
 import org.locationtech.jts.geom.Geometry
 import org.locationtech.jts.io.twkb.TWKBWriter
 import org.noise_planet.covadis.webserver.database.PostGISUtilities
@@ -525,18 +530,18 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
 static void uploadOptionalTables(Connection h2Connection, Connection pgConnection, String uueid, List<String> posSols,Map input) {
 
     if(input.containsKey("upload_receivers_level") ? input.upload_receivers_level as Boolean : false) {
-        def tableExists = JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.RECEIVERS_LEVEL_POS")
+        def tableExists = JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.receivers_level_pos")
         for (pos_sol in posSols) {
             String tableName = getReceiversLevelsTableName(pos_sol)
             if (tableExists) {
                 runSqlQuery(pgConnection, """
-                    DELETE FROM cbs_uge_output.RECEIVERS_LEVEL_POS where uueid = '$uueid' and pos_sol='$pos_sol';
+                    DELETE FROM cbs_uge_output.receivers_level_pos where uueid = '$uueid' and pos_sol='$pos_sol';
                 """)
             }
             try (Statement st = h2Connection.createStatement()
-                 ResultSet rs = st.executeQuery("""SELECT '$uueid' uueid, $pos_sol pos_sol, * FROM $tableName""")) {
+                 ResultSet rs = st.executeQuery("""SELECT '$uueid' uueid, '$pos_sol' pos_sol, * FROM $tableName""")) {
                 PostGISUtilities.copyResultSetToDatabase(h2Connection, rs, pgConnection,
-                        "cbs_uge_output.RECEIVERS_LEVEL_POS", false, batchSize)
+                        "cbs_uge_output.receivers_level_pos", false, batchSize)
             }
         }
         if(!tableExists) {
@@ -1212,7 +1217,7 @@ static def generateReceivers(Geometry extractionEnvelopeGeometry, Connection h2C
             fence                           : extractionEnvelopeGeometry,
             tableBuilding                   : "BUILDINGS",
             sourcesTableName                : "DELAUNAY_SRC_TABLE",
-            maxCellDist                     : 1200,
+            maxCellDist                     : 300,
             skipCellNoSourcesMinimalDistance: 2 * (mainConfiguration.confmaxsrcdist as Double),
             maxArea                         : 500,
             height                          : 4,
@@ -1220,7 +1225,7 @@ static def generateReceivers(Geometry extractionEnvelopeGeometry, Connection h2C
             isoSurfaceInBuildings           : true,
             exportTrianglesGeometries       : true,
             "buildingBuffer"                : distanceDelaunayFromFacade,
-            roadWidth                       : 1,
+            roadWidth                       : 3,
             fenceNegativeBuffer             : 0],
             subSteps)
 
@@ -1298,10 +1303,21 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
     // cm precision
     def zPrecision = 2
     // cm precision
+
+    LongSet seenCoordinates = new LongOpenHashSet(15_000_000);
     bdAltiTableName.forEach { tableName ->
+        logger.info("Fetch DEM from table {} and merge into local DEM table..", "bd_alti.${tableName}")
         PostGISUtilities.fetchDemTable(pgConnection, h2Connection, "bd_alti.${tableName}",
-                "DEM", extractionEnvelopeGeometry, subProgress, xyPrecision, zPrecision)
+                "DEM", extractionEnvelopeGeometry, subProgress, xyPrecision, zPrecision, seenCoordinates)
     }
+
+    // Free memory as the set is no longer needed
+    seenCoordinates.clear();
+    seenCoordinates = null;
+
+    // Create spatial index
+    logger.info("Create spatial index on DEM..")
+    JDBCUtilities.createSpatialIndex(h2Connection, TableLocation.parse("DEM",  DBTypes.H2GIS), "THE_GEOM")
 
     int numPoints = JDBCUtilities.getRowCount(h2Connection, "DEM")
     logger.info("Fetched {} DEM points", numPoints)
@@ -1495,6 +1511,10 @@ static def processLandCover(Map input,Connection pgConnection, String extraction
     // Apply projection to the table (if issues with copy or table is empty)
     def srid = Generate_roads_sources.getSRIDFromTableExtensionName()[input.projectionName]
     DataBaseUtilities.parseScript("CALL UpdateGeometrySRID('LANDCOVER', 'THE_GEOM', $srid)", h2Connection, new EmptyProgressVisitor(), logger)
+
+    logger.info("About to enrich landcover, LANDCOVER srid: {}, RAILS_FOR_DEM srid: {}",
+            GeometryTableUtilities.getSRID(h2Connection, "LANDCOVER"),
+            GeometryTableUtilities.getSRID(h2Connection, "RAILS_FOR_DEM"))
 
     // Update landcover with train tracks
     ScriptUtilities.execScript(new Enrich_Landcover_with_rail(),h2Connection, [
