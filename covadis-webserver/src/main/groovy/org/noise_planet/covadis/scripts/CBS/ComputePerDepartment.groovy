@@ -76,7 +76,7 @@ inputs = [
         ],
         computation_sources: [
                 name         : 'Sources for computation',
-                title        : 'Receiver rays profile',
+                title        : 'Sources for computation',
                 description  : 'What sound sources to use',
                 allowedValues: ["Roads and Rails", "Roads", "Rails"],
                 default      : 'Roads and Rails',
