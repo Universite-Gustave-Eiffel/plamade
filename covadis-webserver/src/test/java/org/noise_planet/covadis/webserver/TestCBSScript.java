@@ -585,6 +585,44 @@ public class TestCBSScript extends JDBCTestCase {
 
     }
 
+
+    @Test
+    @Order(4)
+    public void testRaysByUUEIDNoRoads() throws SQLException, JsonProcessingException {
+        assumePostGISAvailable();
+
+        new Sql(connection).execute("DROP TABLE IF EXISTS RAYS");
+        try (Connection pgConnection = pgDataSource.getConnection()) {
+            pgConnection.createStatement().execute("ALTER TABLE cbs_uge_output.routier_emission_hexa rename to routier_emission_hexa_original;");
+            pgConnection.createStatement().execute("CREATE TABLE cbs_uge_output.routier_emission_hexa AS SELECT * FROM cbs_uge_output.routier_emission_hexa_original LIMIT 0;");
+            new ComputePerUUEID().exec(connection,
+                    Map.of("projectionName", "hexa",
+                            "uueid_pattern", "RL_FR_00_07800432",
+                            "conf", 1,
+                            "receiver_rays", "SRID=2154 ;Point Z (619374.6236716803 6823858.270862409 4)"),
+                    new EmptyProgressVisitor());
+
+            List<CnossosAttenuationOutput> attenuationOutputs = new ArrayList<>();
+            try (Statement st = connection.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT IDSOURCE, PATH FROM RAYS ORDER BY POS_SOL, IDRECEIVER, IDSOURCE, PERIOD")) {
+                while (rs.next()) {
+                    String jsonPath = rs.getString("PATH");
+                    CnossosAttenuationOutput attenuationOutput = jsonToAttenuationOutput(jsonPath);
+                    attenuationOutputs.add(attenuationOutput);
+                }
+            }
+            assertFalse(attenuationOutputs.isEmpty());
+        } finally {
+            // restore table
+            try (Connection pgConnection = pgDataSource.getConnection()) {
+                pgConnection.createStatement().execute("DROP TABLE IF EXISTS cbs_uge_output.routier_emission_hexa;");
+                pgConnection.createStatement().execute("ALTER TABLE cbs_uge_output.routier_emission_hexa_original rename to routier_emission_hexa;");
+            } catch (Exception ex) {
+                logger.error(ex.getLocalizedMessage(), ex);
+            }
+        }
+    }
+
     @Test
     @Order(4)
     public void testRaysByUUEID() throws SQLException, JsonProcessingException {
