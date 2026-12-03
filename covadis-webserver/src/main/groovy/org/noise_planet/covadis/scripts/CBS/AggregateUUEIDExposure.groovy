@@ -149,7 +149,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             CREATE TEMP TABLE uueid_input(uueid text PRIMARY KEY);
         """.toString(), progress)
         sql.withBatch(batchSize, "INSERT INTO uueid_input(uueid) VALUES (?)") { ps ->
-            uueidList.each { ps.addBatch(it) }
+            uueidList.each { ps.addBatch([it]) }
         }
 
         // Facade receivers of the selected UUEID
