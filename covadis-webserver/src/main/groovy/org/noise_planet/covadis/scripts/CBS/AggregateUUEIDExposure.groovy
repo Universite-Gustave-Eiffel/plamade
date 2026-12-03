@@ -5,6 +5,7 @@ import groovy.transform.Field
 import org.h2gis.api.ProgressVisitor
 import org.h2gis.utilities.JDBCUtilities
 import org.noise_planet.covadis.webserver.database.PostGISUtilities
+import org.noise_planet.noisemodelling.scripts.Database_Manager.Execute_Query
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
@@ -42,16 +43,26 @@ inputs = [
                 title      : "Global output table",
                 name       : "Global output table",
                 description: "Remote PostGIS table (schema.table) for global indicators. " +
-                        "Default: cbs_uge_output.expo_global_custom",
-                default    : "cbs_uge_output.expo_global_custom",
+                        "Unqualified names are created in working_schema. " +
+                        "Default: expo_global_custom",
+                default    : "expo_global_custom",
                 type       : String.class
         ],
         output_expo_table: [
                 title      : "Exposure output table",
                 name       : "Exposure output table",
                 description: "Remote PostGIS table (schema.table) for per-class indicators. " +
-                        "Default: cbs_uge_output.expo_custom",
-                default    : "cbs_uge_output.expo_custom",
+                        "Unqualified names are created in working_schema. " +
+                        "Default: expo_custom",
+                default    : "expo_custom",
+                type       : String.class
+        ],
+        working_schema : [
+                title      : "Working schema",
+                name       : "Working schema",
+                description: "Default schema for unqualified output tables. " +
+                        "Default: cbs_uge_output",
+                default    : "cbs_uge_output",
                 type       : String.class
         ]
 ]
@@ -61,6 +72,15 @@ outputs = [result: [name: 'Result output string', title: 'Result output string',
 
 @Field
 static final int batchSize = 100
+
+private static void runSql(Connection connection, String script, ProgressVisitor progress) {
+    new Execute_Query().exec(connection, [sqlQueries: script, outputFormat: "json"], progress)
+}
+
+private static String qualifyTable(Object tableInput, String schema) {
+    String table = (tableInput ?: "").toString().trim()
+    return table.contains('.') ? table : "${schema}.${table}".toString()
+}
 
 def exec(Connection connection, Map input, ProgressVisitor progress) {
     Logger logger = LoggerFactory.getLogger(this.class)
@@ -81,14 +101,26 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
     if (uueidList.isEmpty()) {
         throw new IllegalArgumentException("The UUEID list is empty")
     }
+    if (uueidList.any { !(it ==~ /^[A-Za-z0-9_]+$/) }) {
+        throw new IllegalArgumentException("Invalid UUEID in the list")
+    }
 
     String batchName = (input.batch_name ?: "uueid_aggregation").toString().trim()
     if (batchName.isEmpty()) {
         batchName = "uueid_aggregation"
     }
+    if (!(batchName ==~ /^[A-Za-z0-9_.-]+$/)) {
+        throw new IllegalArgumentException("Invalid batch name: ${batchName}")
+    }
+    String uueidsSql = uueidList.join(',')
 
-    String outputTable = (input.output_table ?: "cbs_uge_output.expo_global_custom").toString().trim()
-    String outputExpoTable = (input.output_expo_table ?: "cbs_uge_output.expo_custom").toString().trim()
+    String workingSchema = (input.working_schema ?: "cbs_uge_output").toString().trim()
+    if (!(workingSchema ==~ /^[A-Za-z_][A-Za-z0-9_]*$/)) {
+        throw new IllegalArgumentException("Invalid working schema: ${workingSchema}")
+    }
+
+    String outputTable = qualifyTable(input.output_table ?: "expo_global_custom", workingSchema)
+    String outputExpoTable = qualifyTable(input.output_expo_table ?: "expo_custom", workingSchema)
     for (String tableName : [outputTable, outputExpoTable]) {
         if (!(tableName ==~ /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/)) {
             throw new IllegalArgumentException("Invalid output table name: ${tableName}")
@@ -107,28 +139,34 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         Sql sql = new Sql(pgConnection)
         logger.info("Aggregating exposure for {} UUEID, projection {}", uueidList.size(), projectionName)
 
+        // Default schema for unqualified permanent objects/output tables.
+        // Working TEMP tables are created in pg_temp.
+        runSql(pgConnection, "SET search_path TO ${workingSchema}, public;".toString(), progress)
+
         // Input UUEID list
-        sql.execute("DROP TABLE IF EXISTS uueid_input")
-        sql.execute("CREATE TEMP TABLE uueid_input(uueid text PRIMARY KEY)")
+        runSql(pgConnection, """
+            DROP TABLE IF EXISTS uueid_input;
+            CREATE TEMP TABLE uueid_input(uueid text PRIMARY KEY);
+        """.toString(), progress)
         sql.withBatch(batchSize, "INSERT INTO uueid_input(uueid) VALUES (?)") { ps ->
             uueidList.each { ps.addBatch(it) }
         }
 
         // Facade receivers of the selected UUEID
-        sql.execute("DROP TABLE IF EXISTS uueid_filtered")
-        sql.execute("""
+        runSql(pgConnection, """
+            DROP TABLE IF EXISTS uueid_filtered;
             CREATE TEMP TABLE uueid_filtered AS
             SELECT f.the_geom, f.idbat, f.uueid, f.lden, f.ln
             FROM cbs_uge_output.facade_expo_${projectionName} f
             JOIN uueid_input u ON u.uueid = f.uueid
-            WHERE f.idbat IS NOT NULL
-        """.toString())
-        sql.execute("CREATE INDEX ON uueid_filtered(idbat)")
+            WHERE f.idbat IS NOT NULL;
+            CREATE INDEX ON uueid_filtered(idbat);
+        """.toString(), progress)
 
         // Building attributes for the selected buildings.
         // The department is the one containing the building centroid.
-        sql.execute("DROP TABLE IF EXISTS uueid_building_attrs")
-        sql.execute("""
+        runSql(pgConnection, """
+            DROP TABLE IF EXISTS uueid_building_attrs;
             CREATE TEMP TABLE uueid_building_attrs AS
             SELECT b.idbat,
                    COALESCE(MAX(pop.pop_bat), 0)::double precision AS pop,
@@ -151,13 +189,13 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 ORDER BY d.insee_dep
                 LIMIT 1
             ) dep ON true
-            GROUP BY b.idbat
-        """.toString())
-        sql.execute("CREATE INDEX ON uueid_building_attrs(idbat)")
+            GROUP BY b.idbat;
+            CREATE INDEX ON uueid_building_attrs(idbat);
+        """.toString(), progress)
 
         // 1 dB exposure ranges, as used by the Java health indicators.
-        sql.execute("DROP TABLE IF EXISTS uueid_exposure_ranges")
-        sql.execute("""
+        runSql(pgConnection, """
+            DROP TABLE IF EXISTS uueid_exposure_ranges;
             CREATE TEMP TABLE uueid_exposure_ranges AS
             WITH filtered AS (
                 SELECT f.the_geom,
@@ -374,14 +412,12 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                         THEN er.people * (19.4312 - 0.9336 * er.noiselevel_mid
                                         + 0.0126 * er.noiselevel_mid * er.noiselevel_mid) / 100.0
                         ELSE 0.0 END AS hsd
-            FROM exposure_ranges er
-        """.toString())
+            FROM exposure_ranges er;
+        """.toString(), progress)
 
-        // Per-department aggregation. CPI is intentionally not computed here:
-        // it depends on the department population and incidence rate and has no
-        // meaning for an arbitrary UUEID list.
-        sql.execute("DROP TABLE IF EXISTS uueid_department_agg")
-        sql.execute("""
+        // Per-department aggregation. CPI is intentionally not computed here.
+        runSql(pgConnection, """
+            DROP TABLE IF EXISTS uueid_department_agg;
             CREATE TEMP TABLE uueid_department_agg AS
             WITH department_terms AS (
                 SELECT insee_dep,
@@ -401,11 +437,11 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                    dt.hsd,
                    dp.total_pop
             FROM department_terms dt
-            JOIN department_pop dp USING (insee_dep)
-        """.toString())
+            JOIN department_pop dp USING (insee_dep);
+        """.toString(), progress)
 
-        // Per-class output, same convention as cbs_uge_output.expo / expo_dept.
-        sql.execute("""
+        // Per-class and global outputs.
+        runSql(pgConnection, """
             CREATE TABLE IF NOT EXISTS ${outputExpoTable} (
                 pk text PRIMARY KEY,
                 batch_name text,
@@ -420,10 +456,8 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 hsd double precision,
                 area double precision,
                 indicetype text
-            )
-        """.toString())
-        sql.execute("DELETE FROM ${outputExpoTable} WHERE batch_name = ?", [batchName])
-        sql.execute("""
+            );
+            DELETE FROM ${outputExpoTable} WHERE batch_name = '${batchName}';
             INSERT INTO ${outputExpoTable}
                 (pk, batch_name, insee_dep, uueids, noiselevel, people, dwellings,
                  hospitals, schools, ha, hsd, area, indicetype)
@@ -466,17 +500,17 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 SELECT 'LN', 70.0::double precision, 200.0::double precision,
                        72.5::double precision, 'LnightGreaterThan70'
             )
-            SELECT ? || '_' ||
+            SELECT '${batchName}' || '_' ||
                    CASE WHEN GROUPING(er.insee_dep) = 1
                         THEN 'ALL'
                         ELSE MAX(er.insee_dep)
                    END || '_' || r.noiselevel,
-                   ?,
+                   '${batchName}',
                    CASE WHEN GROUPING(er.insee_dep) = 1
                         THEN 'ALL'
                         ELSE MAX(er.insee_dep)
                    END,
-                   ?,
+                   '${uueidsSql}',
                    r.noiselevel,
                    ROUND(SUM(er.people))::integer,
                    ROUND(SUM(er.dwellings))::integer,
@@ -494,12 +528,10 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             GROUP BY GROUPING SETS (
                 (er.insee_dep, r.indicetype, r.noiselevel, r.noiselevel_start, r.noiselevel_end),
                 (r.indicetype, r.noiselevel, r.noiselevel_start, r.noiselevel_end)
-            )
-        """.toString(), [batchName, batchName, uueidList.join(',')])
+            );
+        """.toString(), progress)
 
-        // Global output: one row per department and one ALL row.
-        // CPI is not part of this custom aggregation.
-        sql.execute("""
+        runSql(pgConnection, """
             CREATE TABLE IF NOT EXISTS ${outputTable} (
                 pk text PRIMARY KEY,
                 batch_name text,
@@ -509,33 +541,29 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 hsd double precision,
                 total_pop double precision,
                 created_at timestamp with time zone DEFAULT now()
-            )
-        """.toString())
-        sql.execute("DELETE FROM ${outputTable} WHERE batch_name = ?", [batchName])
-        sql.execute("""
+            );
+            DELETE FROM ${outputTable} WHERE batch_name = '${batchName}';
             INSERT INTO ${outputTable}
                 (pk, batch_name, insee_dep, uueids, ha, hsd, total_pop)
-            SELECT ? || '_' || insee_dep,
-                   ?,
+            SELECT '${batchName}' || '_' || insee_dep,
+                   '${batchName}',
                    insee_dep,
-                   ?,
+                   '${uueidsSql}',
                    ha,
                    hsd,
                    total_pop
-            FROM uueid_department_agg
-        """.toString(), [batchName, batchName, uueidList.join(',')])
-        sql.execute("""
+            FROM uueid_department_agg;
             INSERT INTO ${outputTable}
                 (pk, batch_name, insee_dep, uueids, ha, hsd, total_pop)
-            SELECT ? || '_ALL',
-                   ?,
+            SELECT '${batchName}' || '_ALL',
+                   '${batchName}',
                    'ALL',
-                   ?,
+                   '${uueidsSql}',
                    SUM(ha),
                    SUM(hsd),
                    SUM(total_pop)
-            FROM uueid_department_agg
-        """.toString(), [batchName, batchName, uueidList.join(',')])
+            FROM uueid_department_agg;
+        """.toString(), progress)
 
         def totalRow = sql.firstRow("""
             SELECT ha, hsd, total_pop
