@@ -24,7 +24,7 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
             stmt.execute("RUNSCRIPT FROM '" + Objects.requireNonNull(TestCBSH2ScriptsSide.class.getResource("testGenerateExposureStatisticsFromFacadeExpo.sql")).getFile() + "'");
         }
 
-        ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(connection, 0.001377);
+        ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(connection, 0.001377, 500000);
 
         // Check peoples on single dwelling
         try(Statement stmt = connection.createStatement();
@@ -77,7 +77,7 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
             assertTrue(rs.next());
             assertEquals(12.88, rs.getDouble("HA"), 0.01);
             assertEquals(3.76, rs.getDouble("HSD"), 0.01);
-            assertEquals(0.00376, rs.getDouble("CPI"), 0.00001);
+            assertEquals(0.00738, rs.getDouble("CPI"), 0.00001);
         }
 
 
@@ -92,7 +92,7 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
             stmt.execute("RUNSCRIPT FROM '" + Objects.requireNonNull(TestCBSH2ScriptsSide.class.getResource("testGenerateHealthStatistics.sql")).getFile() + "'");
         }
 
-        ComputePerUUEID.generateHealthStatistics(connection, 0.001377);
+        ComputePerUUEID.generateHealthStatistics(connection, 0.001377, 500000);
 
         LoggerFactory.getLogger(TestCBSH2ScriptsSide.class).info(
                 ScriptUtilities.formatSqlQueryResult(new Sql(connection), "SELECT * FROM EXPOSURE_RANGES", 120));
