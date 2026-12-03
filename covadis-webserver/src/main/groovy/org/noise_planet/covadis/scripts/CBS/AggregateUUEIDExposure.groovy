@@ -454,13 +454,12 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 schools integer,
                 ha double precision,
                 hsd double precision,
-                area double precision,
                 indicetype text
             );
             DELETE FROM ${outputExpoTable} WHERE batch_name = '${batchName}';
             INSERT INTO ${outputExpoTable}
                 (pk, batch_name, insee_dep, uueids, noiselevel, people, dwellings,
-                 hospitals, schools, ha, hsd, area, indicetype)
+                 hospitals, schools, ha, hsd, indicetype)
             WITH ranges5 AS (
                 SELECT 'LD'::text AS indicetype,
                        gs::double precision          AS noiselevel_start,
@@ -518,7 +517,6 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                    SUM(er.schools)::integer,
                    SUM(er.ha),
                    SUM(er.hsd),
-                   NULL::double precision,
                    r.indicetype
             FROM uueid_exposure_ranges er
             JOIN ranges5 r
