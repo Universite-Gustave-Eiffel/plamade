@@ -75,7 +75,7 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
                 try (Statement st = pgConnection.createStatement();
                      ResultSet rs = st.executeQuery(
                              "SELECT * FROM " + outputTable +
-                                     " WHERE batch_name = '" + BATCH + "' AND insee_dep = 'ALL'")) {
+                                     " WHERE batch_name = '" + BATCH + "'")) {
                     assertTrue(rs.next(), "ALL aggregation row must exist");
                     assertEquals(14.0, rs.getDouble("total_pop"), 1e-9);
                     assertEquals(expectedHa(), rs.getDouble("ha"), 0.01);
@@ -87,7 +87,7 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
                      ResultSet rs = st.executeQuery(
                              "SELECT SUM(people) FROM " + outputExpoTable +
                                      " WHERE batch_name = '" + BATCH +
-                                     "' AND insee_dep = 'ALL' AND indicetype = 'LD'")) {
+                                     "' AND indicetype = 'LD'")) {
                     assertTrue(rs.next());
                     assertEquals(14, rs.getInt(1));
                 }
@@ -95,7 +95,7 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
                      ResultSet rs = st.executeQuery(
                              "SELECT SUM(people) FROM " + outputExpoTable +
                                      " WHERE batch_name = '" + BATCH +
-                                     "' AND insee_dep = 'ALL' AND indicetype = 'LN'")) {
+                                     "' AND indicetype = 'LN'")) {
                     assertTrue(rs.next());
                     assertEquals(14, rs.getInt(1));
                 }

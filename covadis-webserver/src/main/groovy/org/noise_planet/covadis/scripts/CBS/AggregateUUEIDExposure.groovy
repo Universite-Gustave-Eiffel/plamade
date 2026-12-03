@@ -415,29 +415,15 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             FROM exposure_ranges er;
         """.toString(), progress)
 
-        // Per-department aggregation. CPI is intentionally not computed here.
+        // Global aggregation for the selected UUEID list.
+        // The output is not split by department and CPI is not computed here.
         runSql(pgConnection, """
-            DROP TABLE IF EXISTS uueid_department_agg;
-            CREATE TEMP TABLE uueid_department_agg AS
-            WITH department_terms AS (
-                SELECT insee_dep,
-                       SUM(ha)  AS ha,
-                       SUM(hsd) AS hsd
-                FROM uueid_exposure_ranges
-                GROUP BY insee_dep
-            ),
-            department_pop AS (
-                SELECT insee_dep,
-                       SUM(pop) AS total_pop
-                FROM uueid_building_attrs
-                GROUP BY insee_dep
-            )
-            SELECT dt.insee_dep,
-                   dt.ha,
-                   dt.hsd,
-                   dp.total_pop
-            FROM department_terms dt
-            JOIN department_pop dp USING (insee_dep);
+            DROP TABLE IF EXISTS uueid_global_agg;
+            CREATE TEMP TABLE uueid_global_agg AS
+            SELECT SUM(ha)  AS ha,
+                   SUM(hsd) AS hsd,
+                   (SELECT SUM(pop) FROM uueid_building_attrs) AS total_pop
+            FROM uueid_exposure_ranges;
         """.toString(), progress)
 
         // Per-class and global outputs.
@@ -445,7 +431,6 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             CREATE TABLE IF NOT EXISTS ${outputExpoTable} (
                 pk text PRIMARY KEY,
                 batch_name text,
-                insee_dep text,
                 uueids text,
                 noiselevel text,
                 people integer,
@@ -458,7 +443,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             );
             DELETE FROM ${outputExpoTable} WHERE batch_name = '${batchName}';
             INSERT INTO ${outputExpoTable}
-                (pk, batch_name, insee_dep, uueids, noiselevel, people, dwellings,
+                (pk, batch_name, uueids, noiselevel, people, dwellings,
                  hospitals, schools, ha, hsd, indicetype)
             WITH ranges5 AS (
                 SELECT 'LD'::text AS indicetype,
@@ -499,16 +484,8 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 SELECT 'LN', 70.0::double precision, 200.0::double precision,
                        72.5::double precision, 'LnightGreaterThan70'
             )
-            SELECT '${batchName}' || '_' ||
-                   CASE WHEN GROUPING(er.insee_dep) = 1
-                        THEN 'ALL'
-                        ELSE MAX(er.insee_dep)
-                   END || '_' || r.noiselevel,
+            SELECT '${batchName}' || '_' || r.noiselevel,
                    '${batchName}',
-                   CASE WHEN GROUPING(er.insee_dep) = 1
-                        THEN 'ALL'
-                        ELSE MAX(er.insee_dep)
-                   END,
                    '${uueidsSql}',
                    r.noiselevel,
                    ROUND(SUM(er.people))::integer,
@@ -523,17 +500,13 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
               ON r.indicetype = er.indicetype
              AND er.noiselevel_mid >= r.noiselevel_start
              AND er.noiselevel_mid <  r.noiselevel_end
-            GROUP BY GROUPING SETS (
-                (er.insee_dep, r.indicetype, r.noiselevel, r.noiselevel_start, r.noiselevel_end),
-                (r.indicetype, r.noiselevel, r.noiselevel_start, r.noiselevel_end)
-            );
+            GROUP BY r.indicetype, r.noiselevel, r.noiselevel_start, r.noiselevel_end;
         """.toString(), progress)
 
         runSql(pgConnection, """
             CREATE TABLE IF NOT EXISTS ${outputTable} (
                 pk text PRIMARY KEY,
                 batch_name text,
-                insee_dep text,
                 uueids text,
                 ha double precision,
                 hsd double precision,
@@ -542,31 +515,20 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             );
             DELETE FROM ${outputTable} WHERE batch_name = '${batchName}';
             INSERT INTO ${outputTable}
-                (pk, batch_name, insee_dep, uueids, ha, hsd, total_pop)
-            SELECT '${batchName}' || '_' || insee_dep,
+                (pk, batch_name, uueids, ha, hsd, total_pop)
+            SELECT '${batchName}',
                    '${batchName}',
-                   insee_dep,
                    '${uueidsSql}',
                    ha,
                    hsd,
                    total_pop
-            FROM uueid_department_agg;
-            INSERT INTO ${outputTable}
-                (pk, batch_name, insee_dep, uueids, ha, hsd, total_pop)
-            SELECT '${batchName}' || '_ALL',
-                   '${batchName}',
-                   'ALL',
-                   '${uueidsSql}',
-                   SUM(ha),
-                   SUM(hsd),
-                   SUM(total_pop)
-            FROM uueid_department_agg;
+            FROM uueid_global_agg;
         """.toString(), progress)
 
         def totalRow = sql.firstRow("""
             SELECT ha, hsd, total_pop
             FROM ${outputTable}
-            WHERE batch_name = ? AND insee_dep = 'ALL'
+            WHERE batch_name = ?
         """.toString(), [batchName])
 
         String result = "table=${outputTable}; expo_table=${outputExpoTable}; " +
