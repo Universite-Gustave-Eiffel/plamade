@@ -347,9 +347,9 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
 
                 ComputePerUUEID.generateBuildingsFacadeExpo(h2Connection)
 
-                def cpi = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person FROM cbs_uge_input.cpi WHERE codedept = $codeDept").cpi_per_person as Double
-                logger.info("CPI per person for department {}: {}", department, cpi)
-                ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(h2Connection, cpi)
+                def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
+                logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
+                ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer)
 
                 // Upload indicators
                 uploadIndicatorsTables(h2Connection, pgConnection, department, nutsCode, input.projectionName as String,  source == "road" ? 'R' : 'F')

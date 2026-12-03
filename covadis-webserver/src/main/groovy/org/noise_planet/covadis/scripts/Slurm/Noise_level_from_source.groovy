@@ -364,13 +364,17 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
             String command = "cd ${slurmConfig.serverWorkspaceFolder} && sbatch --array=1-${slurmConfig.maxTasksPerJobs} noisemodelling_batch.sh"
             logger.info("Main groovy script uploaded, run command:\n$command")
             // Fetch the job id from the output of the sbatch command
-            def response = slurmSession.runCommand(command, true).first()
+            def responses = slurmSession.runCommand(command, true)
+            if(responses.isEmpty()) {
+                throw new IllegalStateException("No response received from slurm session")
+            }
+            def response = responses.first()
             Matcher matcher = (response =~ /Submitted batch job (\d+)/)
             if (matcher) {
                 slurmConfig.jobId = Integer.parseInt(matcher.group(1) as String)
                 // [index of match][index of capture group]
             } else {
-                return ["result": "No job ID found"]
+                throw new IllegalStateException("No job ID found from the slurm session")
             }
             logger.info("Slurm job submitted with id {}", slurmConfig.jobId)
             // Wait some time before fetching logs

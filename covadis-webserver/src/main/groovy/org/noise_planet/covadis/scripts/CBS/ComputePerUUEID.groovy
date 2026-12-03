@@ -384,9 +384,9 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
 
             generateBuildingsFacadeExpo(h2Connection)
 
-            def cpi = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person FROM cbs_uge_input.CPI WHERE codedept = $codeDept").cpi_per_person as Double
-            logger.info("CPI per person for department {}: {}", codeDept, cpi)
-            generateExposureStatisticsFromFacadeExpo(h2Connection, cpi)
+            def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
+            logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
+            generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer)
 
             // Upload CBS Table to remote PostGIS database
             uploadCBS(h2Connection, pgConnection, uueid, nutsCode, input.projectionName as String)
@@ -575,7 +575,6 @@ static def generateNoiseRangesSql(ldStart, lnStart, step,
     sql.append("""-- Create range tables
 DROP TABLE IF EXISTS ROAD_NOISE_LEVEL_RANGES;
 CREATE TABLE ROAD_NOISE_LEVEL_RANGES(cbstype varchar, period varchar, noiselevel_start numeric(5,2), noiselevel_end numeric(5,2), noiselevel_mid numeric(5,2), noiselevel varchar);
-
 """)
 
     // Format labels like 'Lden5559'
@@ -619,9 +618,15 @@ CREATE TABLE ROAD_NOISE_LEVEL_RANGES(cbstype varchar, period varchar, noiselevel
     return sql.toString()
 }
 
-static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, double cpiPerPersonPerYear) {
+/**
+ * Generates exposure statistics from facade exposure data
+ * @param h2Connection H2 database connection
+ * @param cpiPerPersonPerYear Incidence proportion of ischemic heart disease per person per year
+ * @param population Population count
+ */
+static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, double cpiPerPersonPerYear, int population) {
     // First compute statistics using 1dB step
-    generateExposureStatisticsByStep(h2Connection, 1.0, cpiPerPersonPerYear)
+    generateExposureStatisticsByStep(h2Connection, 1.0, cpiPerPersonPerYear, population)
 
     // Create the expected ranges (5dB step) for the original EXPO
 
@@ -670,7 +675,15 @@ static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, dou
     logger.info(ScriptUtilities.formatSqlQueryResult(new Sql(h2Connection), """SELECT * FROM EXPO""" as String, 120))
 }
 
-static def generateExposureStatisticsByStep(Connection h2Connection, double step, double cpiPerPersonPerYear) {
+/**
+ * Generates exposure statistics by step
+ * @param h2Connection Database connection
+ * @param step Step size (in the aggregation in dB for the computation of population exposures)
+ * @param cpiPerPersonPerYear Incidence proportion of ischemic heart disease per person per year
+ * @param population Population
+ * @return
+ */
+static def generateExposureStatisticsByStep(Connection h2Connection, double step, double cpiPerPersonPerYear, int population) {
 
     def rangeSql = generateNoiseRangesSql(
             35.0,
@@ -764,10 +777,17 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
                indicetype = 'LN' AND FE.LN >= noiselevel_start AND FE.LN < noiselevel_end), 0);
         """)
 
-    generateHealthStatistics(h2Connection, cpiPerPersonPerYear)
+    generateHealthStatistics(h2Connection, cpiPerPersonPerYear, population)
 }
 
-static def generateHealthStatistics(Connection h2Connection, double cpiPerPersonPerYear) {
+/**
+ * Generates health statistics based on exposure data.
+ * @param h2Connection Database connection
+ * @param cpiPerPersonPerYear Incidence proportion of ischemic heart disease per person per year
+ * @param population
+ * @return
+ */
+static def generateHealthStatistics(Connection h2Connection, double cpiPerPersonPerYear, int population) {
 
 
     runSqlQuery(h2Connection, """
@@ -780,20 +800,16 @@ static def generateHealthStatistics(Connection h2Connection, double cpiPerPerson
         DROP TABLE IF EXISTS EXPO_GLOBAL;
         CREATE TABLE EXPO_GLOBAL(cpi double precision, ha double precision, hsd double precision, total_pop double precision);
         INSERT INTO EXPO_GLOBAL(cpi, ha, hsd, total_pop)
-        WITH GlobalTotal AS (
-            SELECT CAST(SUM(pop) AS DOUBLE) AS T 
-            FROM BUILDINGS
-        )
         SELECT 
             (
-                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) * T)
+                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) * $population)
                 / 
-                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 1 END AS DOUBLE)) + T)
+                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 1 END AS DOUBLE)) + $population)
             ) * CAST(${cpiPerPersonPerYear} AS DOUBLE) AS cpi,        
             SUM(CAST(CASE WHEN indicetype = 'LD' THEN HA ELSE 0 END AS DOUBLE)) AS ha,
             SUM(CAST(CASE WHEN indicetype = 'LN' THEN HSD ELSE 0 END AS DOUBLE)) AS hsd,
-            T AS total_pop
-        FROM EXPOSURE_RANGES, GlobalTotal
+            $population AS total_pop
+        FROM EXPOSURE_RANGES
         """)
 }
 
