@@ -13,8 +13,8 @@ import java.sql.Connection
 
 title = 'Aggregate exposure indicators over a list of UUEID'
 description = 'Build the exposure tables (per noise class and global indicators) from ' +
-        'facade_expo_<projection> for a provided list of UUEID. The CPI uses the ' +
-        'department incidence rate and population from cbs_uge_input.cpi.'
+        'facade_expo_<projection> for a provided list of UUEID. CPI is not computed ' +
+        'here: it only makes sense at the department level.'
 
 inputs = [
         projectionName : [
@@ -373,57 +373,36 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                    CASE WHEN er.indicetype = 'LN'
                         THEN er.people * (19.4312 - 0.9336 * er.noiselevel_mid
                                         + 0.0126 * er.noiselevel_mid * er.noiselevel_mid) / 100.0
-                        ELSE 0.0 END AS hsd,
-                   CASE WHEN er.indicetype = 'LD' AND er.noiselevel_mid >= 53.0
-                        THEN exp((ln(1.08) / 10.0) * (er.noiselevel_mid - 53.0))
-                        ELSE 1.0 END AS rr
+                        ELSE 0.0 END AS hsd
             FROM exposure_ranges er
         """.toString())
 
-        // Per-department CPI, using cbs_uge_input.cpi (taux_incidence and pop_dept).
-        sql.execute("DROP TABLE IF EXISTS uueid_department_cpi")
+        // Per-department aggregation. CPI is intentionally not computed here:
+        // it depends on the department population and incidence rate and has no
+        // meaning for an arbitrary UUEID list.
+        sql.execute("DROP TABLE IF EXISTS uueid_department_agg")
         sql.execute("""
-            CREATE TEMP TABLE uueid_department_cpi AS
+            CREATE TEMP TABLE uueid_department_agg AS
             WITH department_terms AS (
                 SELECT insee_dep,
-                       SUM(CASE WHEN indicetype = 'LD' AND rr > 1.0
-                                THEN people * (rr - 1.0)
-                                ELSE 0.0 END) AS a,
-                       SUM(CASE WHEN indicetype = 'LD' AND rr > 1.0
-                                THEN people * (rr - 1.0)
-                                ELSE 1.0 END) AS d,
-                       SUM(ha) AS ha,
+                       SUM(ha)  AS ha,
                        SUM(hsd) AS hsd
                 FROM uueid_exposure_ranges
                 GROUP BY insee_dep
             ),
-            department_cpi AS (
-                SELECT dt.insee_dep,
-                       dt.a,
-                       dt.d,
-                       dt.ha,
-                       dt.hsd,
-                       c.pop_dept,
-                       c.taux_incidence,
-                       (dt.a * c.pop_dept::double precision
-                        / NULLIF(dt.d + c.pop_dept, 0))
-                       * (c.taux_incidence / 100000.0) AS cpi
-                FROM department_terms dt
-                LEFT JOIN cbs_uge_input.cpi c
-                       ON c.codedept = CASE WHEN dt.insee_dep IN ('2A', '2B')
-                                           THEN dt.insee_dep
-                                           ELSE LPAD(dt.insee_dep, 3, '0') END
+            department_pop AS (
+                SELECT insee_dep,
+                       SUM(pop) AS total_pop
+                FROM uueid_building_attrs
+                GROUP BY insee_dep
             )
-            SELECT * FROM department_cpi
+            SELECT dt.insee_dep,
+                   dt.ha,
+                   dt.hsd,
+                   dp.total_pop
+            FROM department_terms dt
+            JOIN department_pop dp USING (insee_dep)
         """.toString())
-
-        def missingCpi = sql.rows("""
-            SELECT insee_dep FROM uueid_department_cpi WHERE taux_incidence IS NULL ORDER BY insee_dep
-        """.toString())
-        if (!missingCpi.isEmpty()) {
-            throw new RuntimeException("Missing cbs_uge_input.cpi row for department(s): " +
-                    missingCpi.collect { it.insee_dep }.join(', '))
-        }
 
         // Per-class output, same convention as cbs_uge_output.expo / expo_dept.
         sql.execute("""
@@ -519,13 +498,13 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         """.toString(), [batchName, batchName, uueidList.join(',')])
 
         // Global output: one row per department and one ALL row.
+        // CPI is not part of this custom aggregation.
         sql.execute("""
             CREATE TABLE IF NOT EXISTS ${outputTable} (
                 pk text PRIMARY KEY,
                 batch_name text,
                 insee_dep text,
                 uueids text,
-                cpi double precision,
                 ha double precision,
                 hsd double precision,
                 total_pop double precision,
@@ -535,39 +514,37 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         sql.execute("DELETE FROM ${outputTable} WHERE batch_name = ?", [batchName])
         sql.execute("""
             INSERT INTO ${outputTable}
-                (pk, batch_name, insee_dep, uueids, cpi, ha, hsd, total_pop)
+                (pk, batch_name, insee_dep, uueids, ha, hsd, total_pop)
             SELECT ? || '_' || insee_dep,
                    ?,
                    insee_dep,
                    ?,
-                   cpi,
                    ha,
                    hsd,
-                   pop_dept
-            FROM uueid_department_cpi
+                   total_pop
+            FROM uueid_department_agg
         """.toString(), [batchName, batchName, uueidList.join(',')])
         sql.execute("""
             INSERT INTO ${outputTable}
-                (pk, batch_name, insee_dep, uueids, cpi, ha, hsd, total_pop)
+                (pk, batch_name, insee_dep, uueids, ha, hsd, total_pop)
             SELECT ? || '_ALL',
                    ?,
                    'ALL',
                    ?,
-                   SUM(cpi),
                    SUM(ha),
                    SUM(hsd),
-                   SUM(pop_dept)
-            FROM uueid_department_cpi
+                   SUM(total_pop)
+            FROM uueid_department_agg
         """.toString(), [batchName, batchName, uueidList.join(',')])
 
         def totalRow = sql.firstRow("""
-            SELECT cpi, ha, hsd, total_pop
+            SELECT ha, hsd, total_pop
             FROM ${outputTable}
             WHERE batch_name = ? AND insee_dep = 'ALL'
         """.toString(), [batchName])
 
         String result = "table=${outputTable}; expo_table=${outputExpoTable}; " +
-                "batch_name=${batchName}; cpi=${totalRow.cpi}; ha=${totalRow.ha}; " +
+                "batch_name=${batchName}; ha=${totalRow.ha}; " +
                 "hsd=${totalRow.hsd}; total_pop=${totalRow.total_pop}"
         logger.info(result)
         return [result: result]
