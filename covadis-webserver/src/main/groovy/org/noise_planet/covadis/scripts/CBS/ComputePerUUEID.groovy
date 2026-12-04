@@ -387,7 +387,7 @@ static Geometry getUueidExtractionEnvelope(Sql pgSql, Map input, String uueid, M
     def result = pgSql.firstRow("""SELECT
         ST_Simplify(ST_Buffer(ST_ConvexHull(ST_Collect(the_geom)), ${
             mainConfiguration.confmaxsrcdist * 1.2 + mainConfiguration.confmaxrefldist}), 25) AS geomenv
-        FROM ${sourceTable} WHERE uueid = '$uueid'""")
+        FROM ${sourceTable} WHERE uueid = '$uueid'""" as String)
     if (result?.geomenv == null) {
         throw new IllegalArgumentException("No match for the provided uueid '$uueid'")
     }
@@ -401,7 +401,7 @@ static List<String> getUueidPosSols(Sql pgSql, Map input, String uueid) {
     String filters = isRoadUUEID(uueid) ?
             "(franchisst IS NULL OR franchisst = 'Pont')" :
             "NOT pos_sol LIKE '-%'"
-    return pgSql.rows("SELECT DISTINCT pos_sol FROM ${sourceTable} WHERE ${filters} AND uueid = '$uueid'")
+    return pgSql.rows("SELECT DISTINCT pos_sol FROM ${sourceTable} WHERE ${filters} AND uueid = '$uueid'" as String)
             .collect { it.pos_sol as String }
 }
 

@@ -120,7 +120,7 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
         }
 
         String tableName = ensureDemContoursTable(pgConnection, h2Connection, input.projectionName as String)
-        new Execute_Query().exec(pgConnection, [sqlQueries: "DELETE FROM ${tableName} WHERE uueid = '${uueid}'", outputFormat: "json"], new EmptyProgressVisitor())
+        new Execute_Query().exec(pgConnection, [sqlQueries: "DELETE FROM ${tableName} WHERE uueid = '${uueid}'" as String, outputFormat: "json"], new EmptyProgressVisitor())
 
         int contourCount = 0
         ProgressVisitor posSolProgress = progress.subProcess(posSols.size())
@@ -236,7 +236,7 @@ static String ensureDemContoursTable(Connection pgConnection, Connection h2Conne
             ALTER TABLE ${tableName} OWNER TO cbs_uge_group;
         """ as String, outputFormat: "json"], new EmptyProgressVisitor())
     } else {
-        new Execute_Query().exec(pgConnection, [sqlQueries: "ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS pos_sol varchar", outputFormat: "json"], new EmptyProgressVisitor())
+        new Execute_Query().exec(pgConnection, [sqlQueries: "ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS pos_sol varchar" as String, outputFormat: "json"], new EmptyProgressVisitor())
     }
     return tableName
 }
