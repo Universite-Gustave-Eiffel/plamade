@@ -171,9 +171,11 @@ static def fetchRoads(Map input, Connection pgConnection, Connection h2Connectio
  * @return
  */
 static truncateSources(Connection h2Connection, String extractionEnvelopeGeometry) {
+    def srid = GeometryTableUtilities.getSRID(h2Connection, "LW_SOURCES") as Integer
     ComputePerUUEID.runSqlQuery(h2Connection, """
-        -- Truncate sources by the department + maximum propagation distance
-        UPDATE LW_SOURCES SET THE_GEOM = ST_Intersection(THE_GEOM, '$extractionEnvelopeGeometry'::geometry);
+        ALTER TABLE LW_SOURCES ALTER COLUMN THE_GEOM GEOMETRY(GEOMETRY, $srid);
+        -- Truncate line sources by the department + maximum propagation distance
+        UPDATE LW_SOURCES SET THE_GEOM = ST_CollectionExtract(ST_Intersection(THE_GEOM, '$extractionEnvelopeGeometry'::geometry), 2);
         DELETE FROM LW_SOURCES WHERE ST_ISEMPTY(THE_GEOM);
         """ as String)
 }
