@@ -278,22 +278,7 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
 
     try(Connection h2Connection = h2DataSource.getConnection()) {
         // Compute envelope of the simulation
-        def sourceInputTable
-        if(isRoadUUEID(uueid)) {
-            sourceInputTable = "cbs_uge_output.routier_emission_${input.projectionName}"
-        } else {
-            sourceInputTable = "cbs_uge_output.ferroviaire_troncon_${input.projectionName}"
-        }
-
-        def res = pgSql.firstRow("""SELECT 
-             st_simplify(st_buffer(st_convexhull(st_collect(the_geom)), ${
-            mainConfiguration.confmaxsrcdist * 1.2 + mainConfiguration.confmaxrefldist}), 25) geomenv
-             FROM $sourceInputTable AS reg WHERE uueid = '$uueid';""" as String)
-        if (res == null) {
-            throw new IllegalArgumentException("No match for the provided uueid '$uueid'")
-        }
-
-        def extractionEnvelopeGeometry = res.geomenv as Geometry
+        def extractionEnvelopeGeometry = getUueidExtractionEnvelope(pgSql, input, uueid, mainConfiguration)
         extractionEnvelopeGeometryWKT = ValueGeometry.getFromGeometry(extractionEnvelopeGeometry).string
 
         logger.info("SRID: {}", (extractionEnvelopeGeometry).getSRID())
@@ -313,18 +298,7 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
 
     }
 
-    def posSolQuery;
-
-    if(isRoadUUEID(uueid)) {
-        posSolQuery = """SELECT DISTINCT pos_sol FROM cbs_uge_output.routier_emission_${input.projectionName
-        } AS reg WHERE (franchisst IS NULL OR franchisst = 'Pont') and UUEID = '$uueid'""" as String
-    } else{
-        posSolQuery = """SELECT DISTINCT pos_sol FROM cbs_uge_output.ferroviaire_troncon_${input.projectionName
-        } AS reg WHERE not pos_sol LIKE '-%' AND UUEID = '$uueid'""" as String
-    }
-    def posSols = pgSql.rows(posSolQuery).collect {
-        it.pos_sol as String
-    }
+    def posSols = getUueidPosSols(pgSql, input, uueid)
     ProgressVisitor solProgress = stepsProgress.subProcess(posSols.size())
     new ArrayList<>(posSols).forEach {posSol ->
         logger.info("Compute for pos_sol = $posSol")
@@ -350,11 +324,7 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
                 // Adapt the DEM with our special road/train infrastructure height platforms (overwrite dem points located at our sources lines)
                 Sql h2Sql = new Sql(h2Connection)
                 def sourcesCentroid
-                if(isRoadUUEID(uueid)) {
-                    enrichDemWithRoads(input, h2Connection, pgConnection, solProgress, posSol, "uueid = '$uueid'")
-                } else {
-                    enrichDemWithRails(input, h2Connection, pgConnection, posSol, "uueid = '$uueid'")
-                }
+                enrichDemForUueidPosSol(input, h2Connection, pgConnection, solProgress, uueid, posSol)
                 sourcesCentroid = h2Sql.firstRow("SELECT ST_Centroid(ST_ACCUM(the_geom)) FROM LW_SOURCES")[0] as Geometry
                 fetchAtmosphericPeriodFromStations(input, pgConnection, sourcesCentroid, h2Connection, stepsProgress)
             }
@@ -405,6 +375,43 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
  */
 static boolean isRoadUUEID(String uueid) {
     return uueid.toLowerCase().startsWith("rd")
+}
+
+static String getUueidSourceTable(Map input, String uueid) {
+    String sourceTable = isRoadUUEID(uueid) ? "routier_emission" : "ferroviaire_troncon"
+    return "cbs_uge_output.${sourceTable}_${input.projectionName}".toString()
+}
+
+static Geometry getUueidExtractionEnvelope(Sql pgSql, Map input, String uueid, Map mainConfiguration) {
+    String sourceTable = getUueidSourceTable(input, uueid)
+    def result = pgSql.firstRow("""SELECT
+        ST_Simplify(ST_Buffer(ST_ConvexHull(ST_Collect(the_geom)), ${
+            mainConfiguration.confmaxsrcdist * 1.2 + mainConfiguration.confmaxrefldist}), 25) AS geomenv
+        FROM ${sourceTable} WHERE uueid = '$uueid'""")
+    if (result?.geomenv == null) {
+        throw new IllegalArgumentException("No match for the provided uueid '$uueid'")
+    }
+    return result.geomenv as Geometry
+}
+
+static List<String> getUueidPosSols(Sql pgSql, Map input, String uueid) {
+    String sourceTable = isRoadUUEID(uueid) ?
+            "cbs_uge_output.routier_emission_${input.projectionName}".toString() :
+            "cbs_uge_output.ferroviaire_troncon_${input.projectionName}".toString()
+    String filters = isRoadUUEID(uueid) ?
+            "(franchisst IS NULL OR franchisst = 'Pont')" :
+            "NOT pos_sol LIKE '-%'"
+    return pgSql.rows("SELECT DISTINCT pos_sol FROM ${sourceTable} WHERE ${filters} AND uueid = '$uueid'")
+            .collect { it.pos_sol as String }
+}
+
+static void enrichDemForUueidPosSol(Map input, Connection h2Connection, Connection pgConnection,
+                                    ProgressVisitor progress, String uueid, String posSol) {
+    if (isRoadUUEID(uueid)) {
+        enrichDemWithRoads(input, h2Connection, pgConnection, progress, posSol, "uueid = '$uueid'")
+    } else {
+        enrichDemWithRails(input, h2Connection, pgConnection, posSol, "uueid = '$uueid'")
+    }
 }
 
 /**

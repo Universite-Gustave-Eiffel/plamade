@@ -698,6 +698,12 @@ public class TestCBSScript extends JDBCTestCase {
                 assertTrue(resultSet.next());
                 assertEquals(rows, resultSet.getInt("CPT"));
             }
+            try (Statement statement = pgConnection.createStatement();
+                 ResultSet resultSet = statement.executeQuery("SELECT COUNT(*) CPT FROM cbs_uge_output.dem_hexa " +
+                         "WHERE uueid = 'RD_FR_00_0781651' AND pos_sol IS NOT NULL")) {
+                assertTrue(resultSet.next());
+                assertEquals(rows, resultSet.getInt("CPT"));
+            }
             // Contour levels are multiples of the 1 m interval
             try (Statement statement = pgConnection.createStatement();
                  ResultSet resultSet = statement.executeQuery("SELECT COUNT(*) CPT FROM cbs_uge_output.dem_hexa " +
