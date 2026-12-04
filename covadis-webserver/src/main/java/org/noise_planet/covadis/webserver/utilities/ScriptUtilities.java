@@ -5,7 +5,6 @@ import groovy.lang.Script;
 import groovy.sql.Sql;
 import groovy.util.ConfigObject;
 import groovy.util.ConfigSlurper;
-
 import org.h2.util.geometry.EWKTUtils;
 import org.h2.util.geometry.JTSUtils;
 import org.h2gis.api.EmptyProgressVisitor;
@@ -276,8 +275,16 @@ public class ScriptUtilities {
         if (value instanceof Boolean bool) {
             return bool ? "TRUE" : "FALSE";
         }
-        if (value instanceof Number) {
-            return value.toString();
+        if (value instanceof Number number) {
+            // NaN and infinities are not valid bare numeric literals. H2 and PostgreSQL accept
+            // the 'Infinity', '-Infinity' and 'NaN' string literals for floating point columns.
+            if (value instanceof Double d && (d.isNaN() || d.isInfinite())) {
+                return "'" + d.toString() + "'";
+            }
+            if (value instanceof Float f && (f.isNaN() || f.isInfinite())) {
+                return "'" + f.toString() + "'";
+            }
+            return number.toString();
         }
         if (value instanceof byte[] bytes) {
             return formatByteArrayLiteral(bytes, targetDbType);
