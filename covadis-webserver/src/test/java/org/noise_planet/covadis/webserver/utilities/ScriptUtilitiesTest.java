@@ -34,7 +34,6 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -153,6 +152,46 @@ public class ScriptUtilitiesTest extends JDBCTestCase {
             Geometry geom = (Geometry) rs.getObject("GEOM");
             assertNotNull(geom);
             assertEquals(2154, geom.getSRID());
+        }
+    }
+
+    @Test
+    public void testWriteResultSetAsSqlHandlesInfiniteAndNan() throws Exception {
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute("CREATE TABLE SRC_DATA (id INT PRIMARY KEY, val DOUBLE)");
+            stmt.execute("INSERT INTO SRC_DATA VALUES (1, CAST('-Infinity' AS DOUBLE))");
+            stmt.execute("INSERT INTO SRC_DATA VALUES (2, CAST('Infinity' AS DOUBLE))");
+            stmt.execute("INSERT INTO SRC_DATA VALUES (3, CAST('NaN' AS DOUBLE))");
+        }
+
+        String sql;
+        try (Statement stmt = connection.createStatement();
+             ResultSet resultSet = stmt.executeQuery("SELECT * FROM SRC_DATA");
+             StringWriter writer = new StringWriter()) {
+            ScriptUtilities.writeResultSetAsSql(connection, resultSet, "DST_DATA", writer, DBTypes.H2GIS, true);
+            sql = writer.toString();
+        }
+
+        // The special values must be emitted as quoted string literals so they round-trip,
+        // never as bare tokens (which H2 would treat as column references).
+        assertTrue(sql.contains("'-Infinity'"));
+        assertTrue(sql.contains("'Infinity'"));
+        assertTrue(sql.contains("'NaN'"));
+
+        executeScript(connection, sql);
+
+        assertEquals(3, JDBCUtilities.getRowCount(connection, "DST_DATA"));
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT * FROM DST_DATA ORDER BY ID")) {
+            assertTrue(rs.next());
+            assertEquals(1, rs.getInt("ID"));
+            assertEquals(Double.NEGATIVE_INFINITY, rs.getDouble("VAL"));
+            assertTrue(rs.next());
+            assertEquals(2, rs.getInt("ID"));
+            assertEquals(Double.POSITIVE_INFINITY, rs.getDouble("VAL"));
+            assertTrue(rs.next());
+            assertEquals(3, rs.getInt("ID"));
+            assertEquals(Double.NaN, rs.getDouble("VAL"));
         }
     }
 
