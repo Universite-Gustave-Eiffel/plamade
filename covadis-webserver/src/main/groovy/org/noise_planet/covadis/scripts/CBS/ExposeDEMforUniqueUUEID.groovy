@@ -24,7 +24,7 @@ import java.sql.ResultSet
 import java.sql.Statement
 
 title = 'Expose the enriched DEM of a single UUEID as contour lines'
-description = 'Extracts the enriched digital elevation model of a single UUEID (bd_alti points, orographic and hydrographic rupture lines, road platforms) using the same process as ComputePerUUEID and pushes the contour lines to cbs_uge_output.dem_<projection>'
+description = 'Extracts the DEM enriched for each eligible POS_SOL of a road or rail UUEID using the same source selection and enrichment as ComputePerUUEID, then stores contour lines with their POS_SOL in cbs_uge_output.dem_<projection>'
 
 inputs = [
         projectionName  : [
@@ -37,7 +37,7 @@ inputs = [
         uueid           : [
                 name       : "UUEID",
                 title      : "UUEID",
-                description: "UUEID of the road infrastructure to process. eg. RD_FR_00_0781651",
+                description: "UUEID of the road or rail infrastructure to process",
                 type       : String.class
         ],
         conf            : [
@@ -109,22 +109,28 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
     Logger logger = LoggerFactory.getLogger(this.class)
     logger.info("Expose DEM for UUEID: $uueid")
     try(Connection h2Connection = h2DataSource.getConnection()) {
-        // Compute the extraction envelope with the same buffer as ComputePerUUEID
-        def res = pgSql.firstRow("""SELECT 
-             st_simplify(st_buffer(st_convexhull(st_collect(the_geom)), ${
-            mainConfiguration.confmaxsrcdist * 1.2 + mainConfiguration.confmaxrefldist}), 25) geomenv
-             FROM cbs_uge_output.routier_emission_${input.projectionName} AS reg WHERE uueid = '$uueid';""" as String)
-        if (res == null) {
-            throw new IllegalArgumentException("No match for the provided uueid '$uueid'")
-        }
-
-        def extractionEnvelopeGeometryWKT = ValueGeometry.getFromGeometry(res.geomenv as Geometry).string
+        Geometry extractionEnvelopeGeometry = ComputePerUUEID.getUueidExtractionEnvelope(pgSql, input, uueid, mainConfiguration)
+        def extractionEnvelopeGeometryWKT = ValueGeometry.getFromGeometry(extractionEnvelopeGeometry).string
 
         ComputePerUUEID.fetchDem(input, extractionEnvelopeGeometryWKT, h2Connection, pgConnection, progress)
 
-        int contourCount = generateContours(h2Connection, "DEM", input.getOrDefault("contourInterval", 1.0) as Double)
+        List<String> posSols = ComputePerUUEID.getUueidPosSols(pgSql, input, uueid)
+        if (posSols.isEmpty()) {
+            throw new IllegalArgumentException("No eligible POS_SOL values found for UUEID '$uueid'")
+        }
 
-        uploadDemContours(h2Connection, pgConnection, uueid, input.projectionName as String)
+        String tableName = ensureDemContoursTable(pgConnection, h2Connection, input.projectionName as String)
+        new Execute_Query().exec(pgConnection, [sqlQueries: "DELETE FROM ${tableName} WHERE uueid = '${uueid}'" as String, outputFormat: "json"], new EmptyProgressVisitor())
+
+        int contourCount = 0
+        ProgressVisitor posSolProgress = progress.subProcess(posSols.size())
+        for (String posSol : posSols) {
+            ComputePerUUEID.enrichDemForUueidPosSol(input, h2Connection, pgConnection, posSolProgress, uueid, posSol)
+            int currentCount = generateContours(h2Connection, "DEM_ENRICHED", input.getOrDefault("contourInterval", 1.0) as Double)
+            uploadDemContours(h2Connection, pgConnection, uueid, posSol, tableName)
+            contourCount += currentCount
+            posSolProgress.endStep()
+        }
 
         return contourCount
     }
@@ -213,37 +219,37 @@ static int generateContours(Connection h2Connection, String demTable, double int
  * @param projectionName Projection name ex: hexa
  * @return Number of uploaded contour lines
  */
-static int uploadDemContours(Connection h2Connection, Connection pgConnection, String uueid, String projectionName) {
+static String ensureDemContoursTable(Connection pgConnection, Connection h2Connection, String projectionName) {
+    GeometryMetaData demMetaData = GeometryTableUtilities.getMetaData(h2Connection, "DEM", "THE_GEOM")
+    int srid = demMetaData.getSRID()
+    String tableName = "cbs_uge_output.dem_${projectionName}"
+
+    if (!JDBCUtilities.tableExists(pgConnection, tableName)) {
+        new Execute_Query().exec(pgConnection, [sqlQueries: """
+            CREATE TABLE ${tableName} (
+                the_geom geometry(LINESTRINGZ, ${srid}),
+                uueid varchar not null,
+                pos_sol varchar,
+                idiso double precision not null);
+            CREATE INDEX ON ${tableName} USING GIST (the_geom);
+            CREATE INDEX ON ${tableName} (uueid);
+            ALTER TABLE ${tableName} OWNER TO cbs_uge_group;
+        """ as String, outputFormat: "json"], new EmptyProgressVisitor())
+    } else {
+        new Execute_Query().exec(pgConnection, [sqlQueries: "ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS pos_sol varchar" as String, outputFormat: "json"], new EmptyProgressVisitor())
+    }
+    return tableName
+}
+
+static int uploadDemContours(Connection h2Connection, Connection pgConnection, String uueid, String posSol, String tableName) {
     Sql pgSql = new Sql(pgConnection)
     Sql h2Sql = new Sql(h2Connection)
     int batchSize = 100
 
-    // Use the SRID of the original DEM table (the contour geometries generated by H2GIS do not carry a SRID)
-    GeometryMetaData demMetaData = GeometryTableUtilities.getMetaData(h2Connection, "DEM", "THE_GEOM")
-    int srid = demMetaData.getSRID()
-
-    def tableName = "cbs_uge_output.dem_$projectionName"
-
-    if (!JDBCUtilities.tableExists(pgConnection, tableName)) {
-        new Execute_Query().exec(pgConnection, [sqlQueries: """
-            CREATE TABLE $tableName (
-                the_geom geometry(LINESTRINGZ, $srid),
-                uueid varchar not null,
-                idiso double precision not null);
-            CREATE INDEX ON $tableName USING GIST (the_geom);
-            CREATE INDEX ON $tableName (uueid);
-            ALTER TABLE $tableName OWNER TO cbs_uge_group;
-        """ as String, outputFormat: "json"], new EmptyProgressVisitor())
-    }
-
-    new Execute_Query().exec(pgConnection, [sqlQueries: """
-            DELETE FROM $tableName WHERE uueid = '$uueid';
-        """ as String, outputFormat: "json"], new EmptyProgressVisitor())
-
     def insertSql = """
         INSERT INTO $tableName
-        (the_geom, uueid, idiso) 
-        VALUES (ST_GeomFromTWKB(?), ?, ?)
+        (the_geom, uueid, pos_sol, idiso)
+        VALUES (ST_GeomFromTWKB(?), ?, ?, ?)
     """ as String
 
     TWKBWriter twkbWriter = new TWKBWriter()
@@ -255,6 +261,7 @@ static int uploadDemContours(Connection h2Connection, Connection pgConnection, S
             // Insert into PostGIS table
             it.addBatch(twkbWriter.write(row.getObject("the_geom") as Geometry),
                     uueid,
+                    posSol,
                     row.getDouble("idiso"))
         }
     }
