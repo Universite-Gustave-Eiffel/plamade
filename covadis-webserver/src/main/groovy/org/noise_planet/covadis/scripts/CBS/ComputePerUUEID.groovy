@@ -1557,8 +1557,8 @@ static def processLandCover(Map input,Connection pgConnection, String extraction
                 inputLandcover: "LANDCOVER",
                 gColumn       : "G",
                 inputRail     : "RAILS_FOR_DEM",
-                railWidth     : "",
-
+                railWidth     : "RAILWIDTH",
+                platformColumn: "PLATFORM"
         ])
     } else {
         runSqlQuery(h2Connection, """
