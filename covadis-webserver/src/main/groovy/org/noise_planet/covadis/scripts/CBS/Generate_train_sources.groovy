@@ -106,7 +106,8 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                     COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.comspd IS 'Commercial speed on the section (in km/h)';
                     COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.platform IS 'Platform/line type: SNCF or SNCF_LGV (high speed line)';
                     COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.uueid IS 'Identifier of the infrastructure';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.pos_sol IS 'Position index relative to the ground (negative = tunnel)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.pos_sol IS 'Position index relative to the ground (negative = tunnel positive = bridge)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.railwidth IS 'Width of the railway track (D4)';
                 """)
                 // Remove local intermediate tables
                 runSqlQuery(connection, "DROP TABLE IF EXISTS RAILWAY_TRACK, LW_RAILWAY, RAILWAY_TRAFFIC;");
@@ -117,9 +118,9 @@ static convertTrafficToNoiseSources(Connection connection) {
         runSqlQuery(connection, """
                     DROP TABLE IF EXISTS RAILWAY_TRACK;
                     CREATE TABLE RAILWAY_TRACK(pk_section SERIAL PRIMARY KEY, the_geom geometry, IDSECTION VARCHAR, ntrack INTEGER, trackspd DOUBLE, transfer VARCHAR,
-                     roughness VARCHAR, impact VARCHAR, curvature INTEGER, bridge VARCHAR, istunnel BOOLEAN, comspd DOUBLE, platform VARCHAR, uueid VARCHAR, pos_sol VARCHAR);
+                     roughness VARCHAR, impact VARCHAR, curvature INTEGER, bridge VARCHAR, istunnel BOOLEAN, comspd DOUBLE, platform VARCHAR, uueid VARCHAR, pos_sol VARCHAR, RAILWIDTH DOUBLE);
                      
-                    INSERT INTO RAILWAY_TRACK(the_geom, IDSECTION, ntrack, trackspd, transfer, roughness, impact, curvature, bridge, istunnel, comspd, platform, uueid, pos_sol) 
+                    INSERT INTO RAILWAY_TRACK(the_geom, IDSECTION, ntrack, trackspd, transfer, roughness, impact, curvature, bridge, istunnel, comspd, platform, uueid, pos_sol, RAILWIDTH) 
                      SELECT
                         geom as the_geom,
                         t.idtroncon as IDSECTION,
@@ -142,7 +143,8 @@ static convertTrafficToNoiseSources(Connection connection) {
                         VITESSE as comspd,
                         (CASE WHEN ligne.typeligne = '01' THEN 'SNCF' ELSE 'SNCF_LGV' END) as PLATFORM,
                         ligne.uueid,
-                        t.pos_sol 
+                        t.pos_sol,
+                        t.largempris as RAILWIDTH
                     FROM N_ferroviaire_TRONCON_L T 
                      INNER JOIN N_ferroviaire_vitesse V ON (T.idtroncon = V.idtroncon)
                      INNER JOIN n_ferroviaire_ligne ligne ON (T.idligne = ligne.idligne)

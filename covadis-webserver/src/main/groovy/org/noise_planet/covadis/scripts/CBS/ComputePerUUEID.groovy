@@ -1293,7 +1293,9 @@ static def generateReceivers(Geometry extractionEnvelopeGeometry, Connection h2C
               WHERE KEEP AND PK NOT IN (SELECT DISTINCT BUILD_PK FROM RECEIVERS_BUILDINGS);
             -- Insert receivers buildings table
             INSERT INTO RECEIVERS(PK, THE_GEOM, SOURCE) SELECT PK+@LASTDELAUNAY, THE_GEOM, 'B' FROM RECEIVERS_BUILDINGS;
+            -- Create spatial index
             CREATE SPATIAL INDEX ON RECEIVERS(THE_GEOM);
+            -- Add primary key
             ALTER TABLE RECEIVERS ALTER COLUMN PK INTEGER NOT NULL;
             ALTER TABLE RECEIVERS ADD PRIMARY KEY (PK);
         """, h2Connection, new EmptyProgressVisitor(), logger)
@@ -1386,7 +1388,10 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
     DataBaseUtilities.parseScript("CALL UpdateGeometrySRID('RAILS_FOR_DEM', 'THE_GEOM', $srid)", h2Connection, new EmptyProgressVisitor(), logger)
 
     ScriptUtilities.execScript(new Enrich_DEM_with_rail(), h2Connection, [inputDEM: "DEM",
-                                                                          inputRail: "RAILS_FOR_DEM"], new EmptyProgressVisitor())
+                                                                          inputRail: "RAILS_FOR_DEM",
+                                                                          railWidth: "RAILWIDTH",
+                                                                          platformColumn: "PLATFORM"],
+            new EmptyProgressVisitor())
 
     DataBaseUtilities.parseScript("""
          DROP TABLE IF EXISTS DEM;
@@ -1441,8 +1446,11 @@ static enrichDemWithRails(Map input, Connection h2Connection, Connection pgConne
         PostGISUtilities.copyResultSetToDatabase(pgConnection, rs, h2Connection, "FERROVIAIRE_TRONCON", true, batchSize)
     }
 
-    ScriptUtilities.execScript(new Enrich_DEM_with_rail(), h2Connection, [inputDEM: "DEM",
-                                                                          inputRail: "FERROVIAIRE_TRONCON"], new EmptyProgressVisitor())
+    ScriptUtilities.execScript(new Enrich_DEM_with_rail(), h2Connection, [inputDEM : "DEM",
+                                                                          inputRail: "FERROVIAIRE_TRONCON",
+                                                                          railWidth: "RAILWIDTH",
+                                                                          platformColumn: "PLATFORM"],
+            new EmptyProgressVisitor())
 }
 
 static def runSimulation(Map inputs, Map mainConfiguration, DataSource h2DataSource, String posSol, ProgressVisitor stepsProgress) {
@@ -1549,8 +1557,8 @@ static def processLandCover(Map input,Connection pgConnection, String extraction
                 inputLandcover: "LANDCOVER",
                 gColumn       : "G",
                 inputRail     : "RAILS_FOR_DEM",
-                railWidth     : "",
-
+                railWidth     : "RAILWIDTH",
+                platformColumn: "PLATFORM"
         ])
     } else {
         runSqlQuery(h2Connection, """

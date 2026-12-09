@@ -462,6 +462,15 @@ public class TestCBSScript extends JDBCTestCase {
                         "key", config.sshKeyArmoredString
                 ), new EmptyProgressVisitor());
 
+        // Drop previous tables if exists
+        try(Connection pgConnection = pgDataSource.getConnection();
+            Statement statement = pgConnection.createStatement()) {
+            statement.execute("DROP TABLE IF EXISTS cbs_uge_output.facade_expo_dept_hexa CASCADE");
+            statement.execute("DROP TABLE IF EXISTS cbs_uge_output.expo_dept CASCADE");
+            statement.execute("DROP TABLE IF EXISTS cbs_uge_output.cbs_dept_hexa CASCADE");
+        }
+
+
         new ComputePerDepartment().exec(connection,
                 Map.of("projectionName", "hexa",
                         "department", "78",
