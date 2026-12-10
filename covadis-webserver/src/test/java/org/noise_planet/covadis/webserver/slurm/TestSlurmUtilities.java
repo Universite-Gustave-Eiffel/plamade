@@ -14,11 +14,14 @@ package org.noise_planet.covadis.webserver.slurm;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Test;
+import org.noise_planet.covadis.scripts.Slurm.Noise_level_from_source;
 
 import java.io.FileReader;
 import java.io.IOException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,5 +44,37 @@ public class TestSlurmUtilities {
             assertEquals("COMPLETED", jobStatusList.get(1).status);
             assertEquals("RUNNING", jobStatusList.get(2).status);
         }
+    }
+
+    /**
+     * Regression test for the parsing of the Skopeo {@code inspect} output used to fetch the remote SHA of the
+     * NoiseModelling image. The command output may contain informational log lines before the JSON document, and
+     * previously the parsing failed with "Range [-1, 9900) out of bounds for length 9900".
+     */
+    @Test
+    public void testParseSkopeoInspectOutput() throws IOException {
+        URL url = TestSlurmUtilities.class.getResource("skopeo_ssh_output.txt");
+        assertNotNull(url);
+        try (FileReader reader = new FileReader(url.getFile())) {
+            List<String> lines = IOUtils.readLines(reader);
+            Map<String, String> parsed = Noise_level_from_source.parseSkopeoInspectOutput(lines);
+            assertNotNull(parsed);
+            assertEquals("sha256:c99219bb96886f9d8e049353f3381c55ad80201cb025cf702fb9ccbc7f5b5937",
+                    parsed.get("digest"));
+            // The last RepoTag starts with "sha-"
+            assertEquals("7aa73fe80c858f173ecf98a63d456b50d49ceb2e", parsed.get("sha"));
+        }
+    }
+
+    /**
+     * The parse must not throw when the output does not contain any JSON object.
+     */
+    @Test
+    public void testParseSkopeoInspectOutputNoJson() {
+        Map<String, String> parsed = Noise_level_from_source.parseSkopeoInspectOutput(
+                List.of("INFO:    Converting OCI blobs to SIF format", "No JSON here"));
+        assertNotNull(parsed);
+        assertNull(parsed.get("sha"));
+        assertNull(parsed.get("digest"));
     }
 }
