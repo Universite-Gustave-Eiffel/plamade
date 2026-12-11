@@ -1,0 +1,225 @@
+INFO:    Converting OCI blobs to SIF format
+INFO:    Starting build...
+Getting image source signatures
+Copying blob 00721570a857 done
+Copying blob 09446db6ff8f done
+Copying blob b0f1be61fb30 done
+Copying blob 38d6604ccb39 done
+Copying blob beffa1f9b0cd done
+Copying blob a59a66f29ec4 done
+Copying blob 8b2664472081 done
+Copying config 2e8b49eb0b done
+Writing manifest to image destination
+Storing signatures
+2026/12/10 13:43:16  info unpack layer: sha256:00721570a857980144a43d16d8e7d7a1452928441749aac815680e4752e515de
+2026/12/10 13:43:18  info unpack layer: sha256:09446db6ff8f847514e09e2be7003a34801b3fbf1c5cc9c0db2c092177ce9dcb
+2026/12/10 13:43:18  info unpack layer: sha256:b0f1be61fb302ff87c0949036b61e87cbf25451ed3aaa950c5947a05ba31c0aa
+2026/12/10 13:43:18  warn rootless{usr/bin/newgidmap} ignoring (usually) harmless EPERM on setxattr "security.capability"
+2026/12/10 13:43:18  warn rootless{usr/bin/newuidmap} ignoring (usually) harmless EPERM on setxattr "security.capability"
+2026/12/10 13:43:18  info unpack layer: sha256:38d6604ccb391e3e05bc6ff777469e0c5b8858ed7c4c1073326ea885eb307f5b
+2026/12/10 13:43:18  info unpack layer: sha256:beffa1f9b0cdf593c76d504adbe150057fc6aba746794c926ffeb4d5d4027ab1
+2026/12/10 13:43:18  info unpack layer: sha256:a59a66f29ec4fa6909f1a00d93bcbfa0e34f370ffdfcb862ff28c27a255f8fad
+2026/12/10 13:43:18  info unpack layer: sha256:8b26644720810fd4062b6339fa9d6196550da6bf748763aa240bbf61e42bddc4
+INFO:    Creating SIF file...
+{
+    "Name": "ghcr.io/universite-gustave-eiffel/noisemodelling",
+    "Digest": "sha256:c99219bb96886f9d8e049353f3381c55ad80201cb025cf702fb9ccbc7f5b5937",
+    "RepoTags": [
+        "main",
+        "sha-f3ad2e8c4460d8e013f7cc8af20819d293c85762",
+        "sha-6b8b48ccd4ef40cc11acc2ab41e2785873663e9d",
+        "sha-d7fa32b21a41bd85aeb3c947cd5b5546ac349feb",
+        "sha-402952b97d4459bf12887b004db363cd7098b47e",
+        "sha-8315867b6996ebc8aaa030756e54ebd98263d8d8",
+        "sha-931109bed8c9bc3406439a24a5de2308d65a6821",
+        "sha-c53885507014a943ea6f90baef230605b59dfd51",
+        "sha-bea7a4ccca39d8ca0993ecb8c26e0559e4534e76",
+        "sha-59fb4396db6db6b187828948e12c783ee1ee9da0",
+        "sha-675f7fe9559ba3dd2934cb286dbbe2f96f280259",
+        "sha-99c0634949ecd8ae0cd53208c4e22829f6895c6f",
+        "sha-85c66800261f14b7a0600d06089a1705dfd3e814",
+        "sha-beb4b7a77b18d9b0341ad17ded588a4b7f69b99c",
+        "sha-6d862082502418f3e4fb3675a5592bf16c596a7e",
+        "sha-62fdcb13e62e2a7de0f731bf12b59bab59f73377",
+        "sha-88d9a5b51591e79f8613f0195c3205f4b91d667a",
+        "sha-ad8233d85ba52e1a26d5c81d9ed9342b3601c75c",
+        "sha-bd581330f0a60244ddff43c92159722961974fec",
+        "sha-6c5f4086273d3bc6b48ae3960e1ed82d5e1c41af",
+        "sha-bf48f1c2f274b0a68cae9600b9a64c3d14333173",
+        "sha-349fc9f286173c305cadb6f56afd1fdc4d27c724",
+        "sha-5863136eda83301733a26668dfd36b98e867aa62",
+        "sha-dec582f01ed83b0fafd222c7b0bce2720e5d0aa2",
+        "sha-6dda73b58544b0082a94f20a3bb6e78f0326f45d",
+        "sha-bb77b1091cd8773522c4edc75512e09fcc96e344",
+        "sha-7643f327f5dc413f7eabd2da5366497bd088b243",
+        "sha-60be66a101ebf9f9b5a93e3fbd3377c41d2d80a4",
+        "sha-d35181a7a6581d476f9bb8f04f5bb2ca6b8447f7",
+        "sha-391d4d7bd3823da774f432b557c863a407c744bc",
+        "sha-cac3cebc404859c9f32ddd3da5de77e1661b3655",
+        "sha-9ee05dc2ffc6d5922cabdc9b8a0d6c3b187f99fc",
+        "sha-743636f8b291b5e1cb52849e3c9592a91a34c98b",
+        "sha-7f01730d487e49898057cc92dcc78a67159d95c4",
+        "sha-d04283723531fb667d34b4f6bce5ea7a8bf6f722",
+        "sha-dd0782bc836227587421912901bb1deacff72971",
+        "sha-5e80c146fa1b0b2e074685b775800a8f92552aea",
+        "sha-615648887d193b4a72e973763d55dacbfdf79be2",
+        "sha-82262df068c2e7bcdf11eec561dd87cad5126417",
+        "sha-9387ea3abf46333e34382f08f2b8b6d4f155eab9",
+        "sha-7c57f2f2b9b823ad052e93f54fb1b8f84997e67d",
+        "sha-e33104940b75a02ee2e8544d9c3960126d6fccd0",
+        "sha-3018969434e52269be17a1e62209acdbc1406eb0",
+        "sha-dd6cf323106b980fe0751f280d97656fd6ecaee8",
+        "sha-856aad98699c333f5c0b921d564d409e0150f184",
+        "sha-d3f2c76348e231f0c573ae777b9ea4b8b8651e2e",
+        "sha-a078c7f0e410c552e5042a0729e6758d0f215d1e",
+        "sha-41421779a64667967f99bbafdbd0400ee03b61c7",
+        "sha-24f026728feb6ab2f0fc247f8d61575cef7c220e",
+        "sha-888aed27b197c591abb2279b4c9a93524251d73a",
+        "sha-7e9a013710cdccb9a6bf1f005b4ce601e4d34248",
+        "sha-c9812e2c9f063f6c898e872dc4234778109e41c8",
+        "sha-e448578772c794c73cc0b9c1e07719433259ee99",
+        "sha-35d2da1b5d871927779430c7e7807b5765e2bdc1",
+        "sha-c5105123fee3dcde921803093f0e1255f8130c24",
+        "sha-62a4acb0c812400c2afedb83431d0acb23ef6c3b",
+        "sha-7375f5a157250cd8562798d7934539df252d036a",
+        "sha-b01a9797a57155a1d966944c17fcfbc11afb8e21",
+        "sha-4fb1848acd6bd93713cdfe31c41f5921bdd541a0",
+        "sha-d651c541816adbf3c62f7ef14ef26c874a528b7d",
+        "sha-147e8011866a00e524b857f5d7290813398a2fae",
+        "sha-77fa27ea3c5bb3442e1e0cbd938547ecc5bf5751",
+        "sha-920348f2de10de21ea9d6ee22813687740c7110c",
+        "sha-f7f67455d393f0feacc6b2c7769165b5b21be590",
+        "sha-1a0158958d3288752daef3a3a60b5f8bc1afacef",
+        "sha-93a6df42cfe229fb0651093c0682bcde31d8535d",
+        "sha-156701cd95864c269bd38f10e4e63e2640725328",
+        "sha-599fd5da85b7ef257016279d7713385c8b92d5a1",
+        "sha-4cc637a866ccc5ea8003c6a0ba3963867bf0387a",
+        "sha-8baad2de028ecb6ece3cb36673272d6bce19c103",
+        "sha-3380b454197b6e66f358d7ca66a6b82ba428e04b",
+        "sha-16b4a04c507f6b06e4d53394a2a8d0041b8d2b9a",
+        "sha-b9f446bae57d3a6115a844a968f4227a0367cb53",
+        "sha-ac5079dd685e03927bb755d331881f51ec223099",
+        "sha-56a2de6c7f0db5f57267bc6db531bc0e16c3830d",
+        "sha-e45b116ef2b5936f6ecacbb4089dccbe6c921711",
+        "sha-e0ffef82ad13447ba98bab900c4b860b16c78c83",
+        "sha-31ad4bc3e783d76d3306beca456ccc0197795042",
+        "sha-e13f7c331d051dea1a30768c949752777c92e7b2",
+        "sha-5cab61c91d8bed9dec252bbbc488ce975857be2f",
+        "sha-232389d76784d597f0ac393dd3bb9ade0572ca48",
+        "sha-267dfa663c80adf76ad192a11b3d972cc6d4b4e8",
+        "sha-b60485766083fe1f55daebc5bac6700bb8a7b949",
+        "sha-20b2d610afb8ad33011d75f353b564ec96798639",
+        "sha-62d60599061ce101f943c383581d057225f3d742",
+        "sha-6306fa17a86f1a858b71fc753cc9b360187e3cee",
+        "sha-c9dcee8c3bd5981a3288f9bf420ce76f6d6df81c",
+        "sha-6e96ed4ca5bdaea205db2aadd7473f04f0a3748d",
+        "sha-7ccf686247e14efebbff26201ec09e062ccd7889",
+        "sha-73e3c611fc5756443f741297c6a84cf398d8bf43",
+        "sha-251cd29180aa2b093b9598efbec54d6e892b5619",
+        "sha-75ebbe9442eaa9e73ef48c5adab840158560261c",
+        "sha-e3d5f347bc3453467b9764081cab9e12bdb7aa30",
+        "sha-97a668bf7e4a4e95d90f82e15d42182605a6e848",
+        "sha-692a4b3d4d6bb8cec41ba9f6618fe88ec2ae3ad9",
+        "sha-8977a704bef050275fb5cc5618a51e980802e72d",
+        "sha-aa6cea28f3f959a642654d8d78add0e1ee27de84",
+        "sha-6bb6af98c507dbc76edfea3a65153a06ac3be9a7",
+        "sha-7aa73fe80c858f173ecf98a63d456b50d49ceb2e"
+    ],
+    "Created": "2026-12-10T10:37:52.438806408Z",
+    "DockerVersion": "",
+    "Labels": {
+        "org.opencontainers.image.authors": "Nicolas Fortin, UMRAE Univ Eiffel, contact@noise-planet.org",
+        "org.opencontainers.image.created": "2026-11-23T15:48:40.751463+00:00",
+        "org.opencontainers.image.description": "NoiseModelling server mode distribution. See https://github.com/Universite-Gustave-Eiffel/NoiseModelling/blob/main/README.md for more information",
+        "org.opencontainers.image.title": "ubuntu",
+        "org.opencontainers.image.version": "26.04"
+    },
+    "Architecture": "amd64",
+    "Os": "linux",
+    "Layers": [
+        "sha256:07873f573b71b12308b6c7fe38318dd9970613a2c6bc77b3bfe5cb60a7bee04f",
+        "sha256:061e132f606220c8d42ae98242ab863bbc69f6f6c8c843fe203da74664d22264",
+        "sha256:fd084133ce32f16284de9158b0ec183b9511cf3361ee55591e0d762b184bd6fd",
+        "sha256:d627c6cd40c82281880435422a2d3dab09b2c8beec4fbda1e5c24122ebf01b77",
+        "sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1",
+        "sha256:3437706dd8a54043225b54398a8b49e4e992c9f73c37e611f9838b5312bf0a43",
+        "sha256:1b9e37c2deaf1df1d3df0375b890b9c7772e481003d4c27d0cc19a8de83f20d6",
+        "sha256:5f25c47b43f3ede97643e0151de74683225c128e70f12bb17461b842e8b041a0",
+        "sha256:a95743472e20ba233bdde2b4e27397123b1e051962d513b3ce659856229bf9a8",
+        "sha256:7e646d18b4d15c410d66864c108dd063079b8330cf5213f40ebce57afe49f5c7"
+    ],
+    "LayersData": [
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:07873f573b71b12308b6c7fe38318dd9970613a2c6bc77b3bfe5cb60a7bee04f",
+            "Size": 42167406,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:061e132f606220c8d42ae98242ab863bbc69f6f6c8c843fe203da74664d22264",
+            "Size": 407,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:fd084133ce32f16284de9158b0ec183b9511cf3361ee55591e0d762b184bd6fd",
+            "Size": 16076174,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:d627c6cd40c82281880435422a2d3dab09b2c8beec4fbda1e5c24122ebf01b77",
+            "Size": 92742154,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1",
+            "Size": 32,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:3437706dd8a54043225b54398a8b49e4e992c9f73c37e611f9838b5312bf0a43",
+            "Size": 2465,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:1b9e37c2deaf1df1d3df0375b890b9c7772e481003d4c27d0cc19a8de83f20d6",
+            "Size": 3540,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:5f25c47b43f3ede97643e0151de74683225c128e70f12bb17461b842e8b041a0",
+            "Size": 123,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:a95743472e20ba233bdde2b4e27397123b1e051962d513b3ce659856229bf9a8",
+            "Size": 137530513,
+            "Annotations": null
+        },
+        {
+            "MIMEType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "Digest": "sha256:7e646d18b4d15c410d66864c108dd063079b8330cf5213f40ebce57afe49f5c7",
+            "Size": 158,
+            "Annotations": null
+        }
+    ],
+    "Env": [
+        "PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "JAVA_HOME=/opt/java/openjdk",
+        "LANG=en_US.UTF-8",
+        "LANGUAGE=en_US:en",
+        "LC_ALL=en_US.UTF-8",
+        "JAVA_VERSION=jdk-25.0.5.1+2",
+        "NOISEMODELLING_GID=8978",
+        "NOISEMODELLING_UID=8978",
+        "APP_DIR=/srv/noisemodelling/",
+        "APP_FILE=/srv/noisemodelling//bin/WebServer"
+    ]
+}

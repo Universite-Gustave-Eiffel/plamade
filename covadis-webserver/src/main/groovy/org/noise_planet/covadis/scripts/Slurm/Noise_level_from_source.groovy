@@ -41,6 +41,7 @@ import java.time.ZoneOffset
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 import java.util.regex.Matcher
+import java.util.regex.Pattern
 import java.util.zip.GZIPOutputStream
 
 title = 'Computes the propagation from the sounds sources to the receivers'
@@ -486,6 +487,53 @@ singularity exec --bind $workspacePath:/output --bind /scratch/job."$$SLURM_JOB_
     return script
 }
 
+/**
+ * Parse the output of the Skopeo {@code inspect} command (executed inside a Singularity container) and extract
+ * the remote Git SHA (last tag starting with {@code sha-}) and the image digest.
+ * <p>
+ * The raw command output may contain unrelated lines (info logs, blob copying progress...) before the JSON document,
+ * so only the JSON substring delimited by the first {@code {} and the last {@code }} is parsed.
+ * <p>
+ * Returns a map with the keys {@code sha} and {@code digest}, both possibly {@code null} when the output cannot be
+ * parsed (for example when no commit tag is available or no JSON object is present).
+ *
+ * @param shaOutput the lines of the Skopeo inspect command output
+ * @return a map with keys {@code sha} and {@code digest}
+ */
+static Map<String, String> parseSkopeoInspectOutput(List<String> shaOutput) {
+    if (shaOutput == null || shaOutput.isEmpty()) {
+        return [sha: null, digest: null]
+    }
+    String jsonText = shaOutput.join('\n')
+    // The Skopeo inspect JSON document starts with a '{' on its own line. Log lines (e.g. "rootless{usr/bin/...}")
+    // may also contain '{' and '}', so do not use indexOf("{") which would match those log lines.
+    int start = -1
+    Matcher matcher = Pattern.compile("(?m)^\\s*\\{").matcher(jsonText)
+    if (matcher.find()) {
+        start = matcher.start()
+    }
+    int end = jsonText.lastIndexOf("}")
+    if (start < 0 || end < 0 || end < start) {
+        return [sha: null, digest: null]
+    }
+    String remoteSha = null
+    String digest = null
+    try {
+        def json = new JsonSlurper().parseText(jsonText.substring(start, end + 1))
+        // Get the last tag that starts with 'sha-'
+        List repoTags = json.RepoTags as List
+        if (repoTags != null && !repoTags.isEmpty()) {
+            def commitTag = repoTags.last()
+            remoteSha = commitTag?.replace("sha-", "")
+        }
+        digest = json.Digest
+    } catch (Exception e) {
+        LoggerFactory.getLogger(Thread.currentThread().name)
+                .error("Failed to parse Skopeo JSON output: {}", e.message)
+    }
+    return [sha: remoteSha, digest: digest]
+}
+
 private static void setupNoiseModelling(SlurmSession slurmSession, String nmUrl) {
     def logger = LoggerFactory.getLogger(Thread.currentThread().name)
     
@@ -495,21 +543,9 @@ private static void setupNoiseModelling(SlurmSession slurmSession, String nmUrl)
     
     def shaOutput = slurmSession.runCommand(skopeoCmd, false)
     
-    def remoteSha = null
-    def digest = null
-    try {
-        // Join the output lines into a single JSON string
-        String jsonText = shaOutput.join('\n')
-        def json = new JsonSlurper().parseText(jsonText.substring(jsonText.indexOf("{") - 1, jsonText.lastIndexOf("}") + 1))
-        
-        // Get the last tag that starts with 'sha-'
-        def repoTags = json.RepoTags as List
-        def commitTag = repoTags?.last()
-        remoteSha = commitTag?.replace("sha-", "")
-        digest = json.Digest
-    } catch (Exception e) {
-        logger.error("Failed to parse Skopeo JSON output: {}", e.message)
-    }
+    Map<String, String> parsedSha = parseSkopeoInspectOutput(shaOutput)
+    String remoteSha = parsedSha.get("sha")
+    String digest = parsedSha.get("digest")
 
     if (remoteSha) {
         logger.info("Targeting NoiseModelling Image $digest Git SHA: $remoteSha")

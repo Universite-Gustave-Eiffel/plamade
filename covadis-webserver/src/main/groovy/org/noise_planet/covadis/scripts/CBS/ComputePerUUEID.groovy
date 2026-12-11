@@ -14,7 +14,6 @@ import org.h2gis.utilities.GeometryTableUtilities
 import org.h2gis.utilities.JDBCUtilities
 import org.h2gis.utilities.TableLocation
 import org.h2gis.utilities.dbtypes.DBTypes
-import org.h2gis.utilities.dbtypes.DBUtils
 import org.locationtech.jts.geom.Geometry
 import org.locationtech.jts.io.twkb.TWKBWriter
 import org.noise_planet.covadis.webserver.database.PostGISUtilities
@@ -1399,8 +1398,9 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
          """, h2Connection, new EmptyProgressVisitor(), logger)
 
     // Fetch all roads
+    // Enlarge the road width in order to make a platform that would cover the road's noise barriers
     logger.info("Enrich DEM with all roads (pos_sol=0 and neither bridge or tunnel) in the propagation area")
-    def roadQuery = """SELECT geom as the_geom, largeur as width
+    def roadQuery = """SELECT geom as the_geom, (largeur * (1.5 + 2.0 * (largeur-3.0) / 25.0)) as width
         FROM cbs_uge_input.n_routier_troncon_l_${input.projectionName}
         WHERE ST_Intersects(geom, '${extractionEnvelopeGeometry}'::geometry) AND pos_sol='0' and franchisst is null"""
     try (Statement st = pgConnection.createStatement()
@@ -1422,7 +1422,8 @@ static enrichDemWithRoads(Map input, Connection h2Connection, Connection pgConne
     ProgressVisitor demProgress = stepsProgress.subProcess(2)
 
     // Fetch road table with altitude with the same pos_sol and envelope, already fetched enriched dem points from roads will be removed
-    def roadQuery = """SELECT geom as the_geom, largeur as width
+    // Enlarge the road width in order to make a platform that would cover the road's noise barriers
+    def roadQuery = """SELECT geom as the_geom, (largeur * (1.5 + 2.0 * (largeur-3.0) / 25.0)) as width
         FROM cbs_uge_input.n_routier_troncon_l_${input.projectionName}
         WHERE $sqlFilterCondition and pos_sol = '$posSol' and (franchisst is null or franchisst = 'Pont')"""
     try( Statement st = pgConnection.createStatement()
