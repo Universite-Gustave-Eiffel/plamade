@@ -119,7 +119,7 @@ static final double maximalReceiversToLocalComputation = 100
  * Distance in meters to place receivers near building facades (for population exposures)
  */
 @Field
-static final double distanceFacadeBuildingsReceivers = 2.0
+static final double distanceFacadeBuildingsReceivers = 0.1
 
 /**
  * Minimal distance in meters to place receivers near building facades (for iso contours)
@@ -314,7 +314,7 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
             } else {
                 doCompute = GenerateReceiversFiltered(h2Connection, logger, posSol,
                         mainConfiguration.confmaxsrcdist * 1.2d as Double,
-                        distanceFacadeBuildingsReceivers + 0.2)
+                        distanceFacadeBuildingsReceivers + 0.1)
             }
         }
         // Fetch specific road emission at this special height
