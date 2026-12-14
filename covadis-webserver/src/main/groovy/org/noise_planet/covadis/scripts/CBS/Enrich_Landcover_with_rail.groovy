@@ -313,8 +313,8 @@ def exec(Connection connection, input) {
     -- Union the d4 buffer of every platform into a single geometry, then subtract it once from each polygon.
     -- Otherwise, with several platforms, each polygon would be cut by each platform buffer separately and the
     -- later union would restore the area removed by the other platform buffers.
-    CREATE TABLE LANDCOVER_DIFF_D4 AS SELECT ST_Difference(ST_SETSRID(b.the_geom,$srid), ST_SETSRID(a.the_geom,$srid)) as the_geom, b.g
-        FROM (SELECT ST_UNION(ST_ACCUM(the_geom)) AS the_geom FROM rail_buff_d4) a, landcover_to_enrich b;
+    CREATE TABLE LANDCOVER_DIFF_D4 AS SELECT ST_Difference(b.the_geom, a.the_geom) as the_geom, b.g
+        FROM (SELECT ST_UNION(ST_ACCUM(the_geom)) AS the_geom FROM rail_buff_d4) a, landcover_to_enrich b WHERE NOT ST_ISEMPTY(b.the_geom) AND NOT ST_ISEMPTY(a.the_geom);
     CREATE TABLE LANDCOVER_EXPL AS SELECT the_geom, g FROM ST_Explode('LANDCOVER_DIFF_D4');
 
     -- Unifiy tables
