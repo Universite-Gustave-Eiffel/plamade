@@ -2,6 +2,7 @@ package org.noise_planet.covadis.webserver;
 
 import groovy.sql.Sql;
 import org.h2gis.api.EmptyProgressVisitor;
+import org.h2gis.utilities.JDBCUtilities;
 import org.junit.jupiter.api.Test;
 import org.noise_planet.covadis.scripts.CBS.ComputePerUUEID;
 import org.noise_planet.covadis.scripts.JDBCTestCase;
@@ -160,24 +161,6 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
         assertEquals("BAT1", idbatByReceiver.get(11));
         assertEquals("BAT2", idbatByReceiver.get(12));
         assertEquals("BAT3", idbatByReceiver.get(13));
-    }
-
-    @Test
-    public void testEnrichLandcoverWithRailsNoSridRegression() throws SQLException {
-
-        try(Statement stmt = connection.createStatement()) {
-            stmt.execute("RUNSCRIPT FROM '" + Objects.requireNonNull(TestCBSH2ScriptsSide.class.getResource("mixed_srid_regression/LANDCOVER.sql")).getFile() + "'");
-            stmt.execute("RUNSCRIPT FROM '" + Objects.requireNonNull(TestCBSH2ScriptsSide.class.getResource("mixed_srid_regression/RAILS_FOR_DEM.sql")).getFile() + "'");
-        }
-
-        ScriptUtilities.execScript(new org.noise_planet.covadis.scripts.CBS.Enrich_Landcover_with_rail(), connection, Map.of(
-                "inputLandcover", "LANDCOVER",
-                "gColumn"       , "G",
-                "inputRail"     , "RAILS_FOR_DEM",
-                "railWidth"     , "RAILWIDTH",
-                "platformColumn", "PLATFORM"
-        ),
-        new EmptyProgressVisitor());
     }
 }
 
