@@ -23,7 +23,6 @@ import org.noise_planet.noisemodelling.scripts.Acoustic_Tools.Create_Isosurface
 import org.noise_planet.noisemodelling.scripts.Database_Manager.Add_Primary_Key
 import org.noise_planet.noisemodelling.scripts.Geometric_Tools.Enrich_DEM_with_rail
 import org.noise_planet.noisemodelling.scripts.Geometric_Tools.Enrich_DEM_with_road
-import org.noise_planet.noisemodelling.scripts.Geometric_Tools.Enrich_Landcover_with_rail
 import org.noise_planet.noisemodelling.scripts.NoiseModelling.Noise_level_from_source
 import org.noise_planet.noisemodelling.scripts.Receivers.Building_Grid
 import org.noise_planet.noisemodelling.scripts.Receivers.Delaunay_Grid
@@ -1554,7 +1553,7 @@ static def processLandCover(Map input,Connection pgConnection, String extraction
                 GeometryTableUtilities.getSRID(h2Connection, "RAILS_FOR_DEM"))
 
         // Update landcover with train tracks
-        ScriptUtilities.execScript(new Enrich_Landcover_with_rail(), h2Connection, [
+        ScriptUtilities.execScript(new org.noise_planet.covadis.scripts.CBS.Enrich_Landcover_with_rail(), h2Connection, [
                 inputLandcover: "LANDCOVER",
                 gColumn       : "G",
                 inputRail     : "RAILS_FOR_DEM",
