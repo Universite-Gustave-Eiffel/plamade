@@ -23,6 +23,7 @@ import org.noise_planet.noisemodelling.scripts.Acoustic_Tools.Create_Isosurface
 import org.noise_planet.noisemodelling.scripts.Database_Manager.Add_Primary_Key
 import org.noise_planet.noisemodelling.scripts.Geometric_Tools.Enrich_DEM_with_rail
 import org.noise_planet.noisemodelling.scripts.Geometric_Tools.Enrich_DEM_with_road
+import org.noise_planet.noisemodelling.scripts.Geometric_Tools.Enrich_Landcover_with_rail
 import org.noise_planet.noisemodelling.scripts.NoiseModelling.Noise_level_from_source
 import org.noise_planet.noisemodelling.scripts.Receivers.Building_Grid
 import org.noise_planet.noisemodelling.scripts.Receivers.Delaunay_Grid
@@ -1379,7 +1380,7 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
 
     // Fetch train tracks
     try( Statement st = pgConnection.createStatement()
-         ResultSet rs = st.executeQuery("""SELECT * FROM cbs_uge_output.ferroviaire_troncon_${input.projectionName} WHERE ST_Intersects(the_geom, '${extractionEnvelopeGeometry}'::geometry) and pos_sol = '0'""" as String)) {
+         ResultSet rs = st.executeQuery("""SELECT * FROM cbs_uge_output.ferroviaire_troncon_${input.projectionName} WHERE ST_Intersects(the_geom, '${extractionEnvelopeGeometry}'::geometry) and pos_sol = '0' AND ST_ZMIN(the_geom) > 0""" as String)) {
         PostGISUtilities.copyResultSetToDatabase(pgConnection, rs, h2Connection, "RAILS_FOR_DEM", true, batchSize)
     }
 
@@ -1547,16 +1548,27 @@ static def processLandCover(Map input,Connection pgConnection, String extraction
     def srid = Generate_roads_sources.getSRIDFromTableExtensionName()[input.projectionName]
     DataBaseUtilities.parseScript("CALL UpdateGeometrySRID('LANDCOVER', 'THE_GEOM', $srid)", h2Connection, new EmptyProgressVisitor(), logger)
 
-    if(JDBCUtilities.getRowCount(h2Connection, "RAILS_FOR_DEM") > 0) {
-        logger.info("About to enrich landcover, LANDCOVER srid: {}, RAILS_FOR_DEM srid: {}",
+    // Fetch train tracks
+    try( Statement st = pgConnection.createStatement()
+         ResultSet rs = st.executeQuery("""SELECT * FROM cbs_uge_output.ferroviaire_troncon_${input.projectionName} WHERE ST_Intersects(the_geom, '${extractionEnvelopeGeometry}'::geometry) and pos_sol = '0'""" as String)) {
+        PostGISUtilities.copyResultSetToDatabase(pgConnection, rs, h2Connection, "RAILS_FOR_LANDCOVER", true, batchSize)
+    }
+
+    if(JDBCUtilities.getRowCount(h2Connection, "RAILS_FOR_LANDCOVER") > 0) {
+        DataBaseUtilities.parseScript("""
+        CALL UpdateGeometrySRID('RAILS_FOR_LANDCOVER', 'THE_GEOM', $srid);
+        -- Force Z as it is not used in the landcover script and we may have -1000 or 0 altitude linestring in the database
+        UPDATE RAILS_FOR_LANDCOVER SET THE_GEOM = ST_UpdateZ(THE_GEOM, 50);
+    """, h2Connection, new EmptyProgressVisitor(), logger)
+        logger.info("About to enrich landcover, LANDCOVER srid: {}, RAILS_FOR_LANDCOVER srid: {}",
                 GeometryTableUtilities.getSRID(h2Connection, "LANDCOVER"),
-                GeometryTableUtilities.getSRID(h2Connection, "RAILS_FOR_DEM"))
+                GeometryTableUtilities.getSRID(h2Connection, "RAILS_FOR_LANDCOVER"))
 
         // Update landcover with train tracks
-        ScriptUtilities.execScript(new org.noise_planet.covadis.scripts.CBS.Enrich_Landcover_with_rail(), h2Connection, [
+        ScriptUtilities.execScript(new Enrich_Landcover_with_rail(), h2Connection, [
                 inputLandcover: "LANDCOVER",
                 gColumn       : "G",
-                inputRail     : "RAILS_FOR_DEM",
+                inputRail     : "RAILS_FOR_LANDCOVER",
                 railWidth     : "RAILWIDTH",
                 platformColumn: "PLATFORM"
         ])

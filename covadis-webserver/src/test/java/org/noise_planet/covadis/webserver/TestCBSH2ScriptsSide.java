@@ -1,10 +1,13 @@
 package org.noise_planet.covadis.webserver;
 
 import groovy.sql.Sql;
+import org.h2gis.api.EmptyProgressVisitor;
+import org.h2gis.utilities.JDBCUtilities;
 import org.junit.jupiter.api.Test;
 import org.noise_planet.covadis.scripts.CBS.ComputePerUUEID;
 import org.noise_planet.covadis.scripts.JDBCTestCase;
 import org.noise_planet.covadis.webserver.utilities.ScriptUtilities;
+import org.noise_planet.noisemodelling.scripts.Geometric_Tools.Enrich_DEM_with_rail;
 import org.slf4j.LoggerFactory;
 
 import java.sql.ResultSet;
