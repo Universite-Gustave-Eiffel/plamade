@@ -308,7 +308,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                        ba.insee_dep,
                        rg.noiselevel_start,
                        SUM(CASE WHEN ba.erps_nature IS NULL THEN ba.pop ELSE 0.0 END) AS people,
-                       COUNT(*) FILTER (WHERE ba.pop > 0 AND ba.erps_nature IS NULL) AS dwellings,
+                       COUNT(*) FILTER (WHERE ba.pop > 0)                         AS dwellings,
                        COUNT(*) FILTER (WHERE ba.erps_nature = 'santé et social')  AS hospitals,
                        COUNT(*) FILTER (WHERE ba.erps_nature = 'Enseignement')     AS schools
                 FROM building_stats bs
@@ -325,7 +325,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                        ba.insee_dep,
                        rg.noiselevel_start,
                        SUM(CASE WHEN ba.erps_nature IS NULL THEN ba.pop ELSE 0.0 END),
-                       COUNT(*) FILTER (WHERE ba.pop > 0 AND ba.erps_nature IS NULL),
+                       COUNT(*) FILTER (WHERE ba.pop > 0),
                        COUNT(*) FILTER (WHERE ba.erps_nature = 'santé et social'),
                        COUNT(*) FILTER (WHERE ba.erps_nature = 'Enseignement')
                 FROM building_stats bs

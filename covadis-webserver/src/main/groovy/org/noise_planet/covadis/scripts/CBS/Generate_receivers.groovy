@@ -106,24 +106,30 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
          Connection pgConnection = dataSource.getConnection()) {
         logger.info("Connected to PostgreSQL database")
         Sql sql = new Sql(pgConnection)
-        sql.execute("""CREATE TEMP TABLE DELAUNAY_SRC_TABLE AS
-            SELECT THE_GEOM FROM cbs_uge_output.routier_emission_${projectionName}
-            UNION ALL
-            SELECT THE_GEOM FROM cbs_uge_output.ferroviaire_emission_${projectionName};""" as String)
-
-        new Delaunay_Grid().exec(pgConnection, [
-                fenceTableName: "cbs_uge_input.c_naturesol_${projectionName}",
-                tableBuilding: "cbs_uge_input.c_batiment_s_${projectionName}",
-                sourcesTableName: "DELAUNAY_SRC_TABLE",
-                maxCellDist: input['maxCellDist'] as Double,
-                skipCellNoSourcesMinimalDistance: input['skipCellNoSourcesMinimalDistance'] as Double,
-                maxArea: input['maxArea'] as Double,
-                outputTableName: receiversOutputTableName,
-                isoSurfaceInBuildings: input['isoSurfaceInBuildings'] as Boolean,
-                fenceNegativeBuffer: input['fenceNegativeBuffer'] as Double,
-                exportTrianglesGeometries: input['exportTrianglesGeometries'] as Boolean,
-                roadWidth: input['roadWidth'] as Double,
-                outputTableNameTriangles: "cbs_uge_output.triangles_${projectionName}"], progress)
+        List<String> sourceTables = ["cbs_uge_output.routier_emission_${projectionName}"]
+        if (JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.ferroviaire_emission_${projectionName}")) {
+            sourceTables.add("cbs_uge_output.ferroviaire_emission_${projectionName}")
+        }
+        String tempSourceTable = "DELAUNAY_SRC_TABLE_" + System.nanoTime()
+        String unionSql = sourceTables.collect { "SELECT THE_GEOM FROM ${it}" }.join(" UNION ALL ")
+        sql.execute("CREATE TEMP TABLE ${tempSourceTable} AS ${unionSql}" as String)
+        try {
+            new Delaunay_Grid().exec(pgConnection, [
+                    fenceTableName: "cbs_uge_input.c_naturesol_${projectionName}",
+                    tableBuilding: "cbs_uge_input.c_batiment_s_${projectionName}",
+                    sourcesTableName: tempSourceTable,
+                    maxCellDist: input['maxCellDist'] as Double,
+                    skipCellNoSourcesMinimalDistance: input['skipCellNoSourcesMinimalDistance'] as Double,
+                    maxArea: input['maxArea'] as Double,
+                    outputTableName: receiversOutputTableName,
+                    isoSurfaceInBuildings: input['isoSurfaceInBuildings'] as Boolean,
+                    fenceNegativeBuffer: input['fenceNegativeBuffer'] as Double,
+                    exportTrianglesGeometries: input['exportTrianglesGeometries'] as Boolean,
+                    roadWidth: input['roadWidth'] as Double,
+                    outputTableNameTriangles: "cbs_uge_output.triangles_${projectionName}"], progress)
+        } finally {
+            sql.execute("DROP TABLE IF EXISTS ${tempSourceTable}" as String)
+        }
 
         sql.execute("ALTER TABLE $receiversOutputTableName OWNER TO cbs_uge_group;" as String)
         sql.execute("ALTER TABLE ${"cbs_uge_output.triangles_${projectionName}"} OWNER TO cbs_uge_group;" as String)
