@@ -1419,7 +1419,6 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
 static enrichDemWithRoads(Map input, Connection h2Connection, Connection pgConnection, ProgressVisitor stepsProgress, String posSol, String sqlFilterCondition) {
     Logger logger = LoggerFactory.getLogger(this.class)
     logger.info("Adapting digital elevation model..")
-    keepEnrichedDem(h2Connection)
     ProgressVisitor demProgress = stepsProgress.subProcess(2)
 
     // Fetch road table with altitude with the same pos_sol and envelope, already fetched enriched dem points from roads will be removed
@@ -1447,16 +1446,9 @@ static fixDem(Connection h2Connection) {
     """)
 }
 
-static keepEnrichedDem(Connection h2Connection) {
-    if (JDBCUtilities.tableExists(h2Connection, "DEM_ENRICHED")) {
-        runSqlQuery(h2Connection, "DROP TABLE DEM; ALTER TABLE DEM_ENRICHED RENAME TO DEM;")
-    }
-}
-
 static enrichDemWithRails(Map input, Connection h2Connection, Connection pgConnection, String posSol, String sqlFilterCondition) {
     Logger logger = LoggerFactory.getLogger(Thread.currentThread().getName())
     logger.info("Adapting digital elevation model..")
-    keepEnrichedDem(h2Connection)
 
     // Fetch rails table with altitude with the same pos_sol and envelope, already fetched enriched dem points from roads/rails will be removed
     try( Statement st = pgConnection.createStatement()
