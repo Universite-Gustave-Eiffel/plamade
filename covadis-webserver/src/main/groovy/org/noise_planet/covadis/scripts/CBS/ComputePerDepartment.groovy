@@ -426,7 +426,10 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
     tableExists = JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.expo_global_dept")
     if(tableExists) {
         DataBaseUtilities.parseScript("""
-            DELETE FROM cbs_uge_output.expo_global_dept WHERE insee_dep = '$department';
+            ALTER TABLE cbs_uge_output.expo_global_dept DROP CONSTRAINT IF EXISTS expo_global_dept_pkey;
+            ALTER TABLE cbs_uge_output.expo_global_dept ALTER COLUMN typesource SET NOT NULL;
+            ALTER TABLE cbs_uge_output.expo_global_dept ADD PRIMARY KEY (insee_dep, typesource);
+            DELETE FROM cbs_uge_output.expo_global_dept WHERE insee_dep = '$department' and typesource = '$typeSource';
         """, pgConnection, new EmptyProgressVisitor(), logger)
     }
     try( Statement st = h2Connection.createStatement()
@@ -435,7 +438,7 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
                 "cbs_uge_output.expo_global_dept", false, batchSize)
     }
     if(!tableExists) {
-        // Create index, set insee_dep as primary key
+        // Create index, set insee_dep and typesource as primary key
         DataBaseUtilities.parseScript("""
             COMMENT ON TABLE cbs_uge_output.expo_global_dept IS 'Global exposure table for each department';
             COMMENT ON COLUMN cbs_uge_output.expo_global_dept.insee_dep IS 'Department Code';
@@ -445,7 +448,8 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
             COMMENT ON COLUMN cbs_uge_output.expo_global_dept.hsd IS 'Nombre de personnes affectées par les fortes perturbations du sommeil';
             COMMENT ON COLUMN cbs_uge_output.expo_global_dept.total_pop IS 'Population totale pour le calcul des indicateurs';
             ALTER TABLE cbs_uge_output.expo_global_dept ALTER COLUMN insee_dep SET NOT NULL;
-            ALTER TABLE cbs_uge_output.expo_global_dept ADD PRIMARY KEY (insee_dep);            
+            ALTER TABLE cbs_uge_output.expo_global_dept ALTER COLUMN typesource SET NOT NULL;
+            ALTER TABLE cbs_uge_output.expo_global_dept ADD PRIMARY KEY (insee_dep, typesource);
             ALTER TABLE cbs_uge_output.expo_global_dept OWNER TO cbs_uge_group;
         """, pgConnection, new EmptyProgressVisitor(), logger)
     }
