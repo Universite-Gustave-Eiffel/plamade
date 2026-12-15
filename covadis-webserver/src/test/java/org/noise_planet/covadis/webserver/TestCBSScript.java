@@ -505,6 +505,13 @@ public class TestCBSScript extends JDBCTestCase {
 
         try(Connection pgConnection = pgDataSource.getConnection();
             Statement statement = pgConnection.createStatement();
+            ResultSet resultSet = statement.executeQuery("SELECT COUNT(*) CPT FROM cbs_uge_output.cbs_dept_hexa WHERE insee_dep = '78' AND typesource = 'F' AND cbstype = 'C'")) {
+            assertTrue(resultSet.next());
+            assertEquals(2, resultSet.getInt("CPT"));
+        }
+
+        try(Connection pgConnection = pgDataSource.getConnection();
+            Statement statement = pgConnection.createStatement();
             ResultSet resultSet = statement.executeQuery("SELECT schools, area from cbs_uge_output.expo_dept where pk = '78_R_Lnight5054';")) {
             assertTrue(resultSet.next());
             assertEquals(1, resultSet.getInt("schools"));
