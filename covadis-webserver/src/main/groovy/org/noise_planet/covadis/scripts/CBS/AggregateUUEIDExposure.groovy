@@ -94,6 +94,9 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
 
     String projectionName = (input.projectionName ?: "hexa") as String
     def projectionCode = Generate_roads_sources.getSRIDFromTableExtensionName()[projectionName]
+    if (projectionCode == null) {
+        throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+    }
     List<String> uueidList = (input.uueids ?: "").toString()
             .split(/[\s,;]+/)
             .collect { it.trim() }

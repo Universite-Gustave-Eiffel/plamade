@@ -1750,13 +1750,12 @@ static fetchBuildings(Map input, Connection pgConnection, String extractionEnvel
     Logger logger = LoggerFactory.getLogger(this.class)
     logger.info("Fetch buildings..")
     def projectionName = input.projectionName
-    def tableQuery = """SELECT ST_Force2D(b.geom3d) as the_geom, b.bat_haut as height, b.idbat, COALESCE(MAX(p.pop_bat), 0) as pop, COALESCE(MAX(b.nb_logts_c), 0) as nb_logts_c, b.bat_idtopo, MAX(bs.erps_nature) as erps_nature
+    def tableQuery = """SELECT ST_Force2D(b.geom3d) as the_geom, b.bat_haut as height, b.idbat, COALESCE(p.pop_bat, 0) as pop, COALESCE(b.nb_logts_c, 0) as nb_logts_c, b.bat_idtopo, bs.erps_nature
              FROM cbs_uge_input.c_batiment_s_${projectionName} b 
                 LEFT JOIN cbs_uge_input.c_population_${projectionName} p ON b.idbat = p.idbat  
                 LEFT JOIN cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s ON b.idbat = s.idbat
                 LEFT JOIN cbs_uge_input.c_batimentsensible_${projectionName} bs ON s.iderps = bs.iderps
-             WHERE ST_Intersects(b.geom3d, '${extractionEnvelopeGeometry}'::geometry)
-             GROUP BY b.idbat, b.geom3d, b.bat_haut, b.bat_idtopo"""
+             WHERE ST_Intersects(b.geom3d, '${extractionEnvelopeGeometry}'::geometry)"""
 
     try( Statement st = pgConnection.createStatement()
          ResultSet rs = st.executeQuery(tableQuery)) {
