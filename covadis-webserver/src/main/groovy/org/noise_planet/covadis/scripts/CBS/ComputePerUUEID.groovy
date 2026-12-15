@@ -215,7 +215,7 @@ static void copyRaysTableToMainConnection(HikariDataSource h2DataSource, Map inp
 // Copy rays table from temporary h2 connection to local h2 table
     try (Connection h2Connection = h2DataSource.getConnection()) {
         if (input.containsKey("receiver_rays") && (input.receiver_rays as String).length() > 0
-                && JDBCUtilities.tableExists(h2Connection, "RAYS")) {
+                && JDBCUtilities.tableExists(h2Connection, "RAYS_MERGED")) {
             // Copy RAYS table
             try (ResultSet rs = h2Connection.createStatement().executeQuery("SELECT * FROM RAYS_MERGED")) {
                 PostGISUtilities.copyResultSetToDatabase(h2Connection, rs, connection, "RAYS", true, 500)
@@ -1402,7 +1402,7 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
     logger.info("Enrich DEM with all roads (pos_sol=0 and neither bridge or tunnel) in the propagation area")
     def roadQuery = """SELECT geom as the_geom, (largeur * (1.5 + 2.0 * (largeur-3.0) / 25.0)) as width
         FROM cbs_uge_input.n_routier_troncon_l_${input.projectionName}
-        WHERE ST_Intersects(geom, '${extractionEnvelopeGeometry}'::geometry) AND pos_sol='0' and franchisst is null"""
+        WHERE ST_Intersects(geom, '${extractionEnvelopeGeometry}'::geometry) AND pos_sol='0' and franchisst is null and not st_zmin(geom) = -1000"""
     try (Statement st = pgConnection.createStatement()
          ResultSet rs = st.executeQuery(roadQuery)) {
         PostGISUtilities.copyResultSetToDatabase(pgConnection, rs, h2Connection, "ROADS_FOR_DEM", true, batchSize)
@@ -1419,6 +1419,7 @@ static def fetchDemFromTableList(ProgressVisitor stepsProgress, HashSet<String> 
 static enrichDemWithRoads(Map input, Connection h2Connection, Connection pgConnection, ProgressVisitor stepsProgress, String posSol, String sqlFilterCondition) {
     Logger logger = LoggerFactory.getLogger(this.class)
     logger.info("Adapting digital elevation model..")
+    keepEnrichedDem(h2Connection)
     ProgressVisitor demProgress = stepsProgress.subProcess(2)
 
     // Fetch road table with altitude with the same pos_sol and envelope, already fetched enriched dem points from roads will be removed
@@ -1446,9 +1447,16 @@ static fixDem(Connection h2Connection) {
     """)
 }
 
+static keepEnrichedDem(Connection h2Connection) {
+    if (JDBCUtilities.tableExists(h2Connection, "DEM_ENRICHED")) {
+        runSqlQuery(h2Connection, "DROP TABLE DEM; ALTER TABLE DEM_ENRICHED RENAME TO DEM;")
+    }
+}
+
 static enrichDemWithRails(Map input, Connection h2Connection, Connection pgConnection, String posSol, String sqlFilterCondition) {
     Logger logger = LoggerFactory.getLogger(Thread.currentThread().getName())
     logger.info("Adapting digital elevation model..")
+    keepEnrichedDem(h2Connection)
 
     // Fetch rails table with altitude with the same pos_sol and envelope, already fetched enriched dem points from roads/rails will be removed
     try( Statement st = pgConnection.createStatement()
@@ -1750,12 +1758,13 @@ static fetchBuildings(Map input, Connection pgConnection, String extractionEnvel
     Logger logger = LoggerFactory.getLogger(this.class)
     logger.info("Fetch buildings..")
     def projectionName = input.projectionName
-    def tableQuery = """SELECT ST_Force2D(b.geom3d) as the_geom, b.bat_haut as height, b.idbat, COALESCE(p.pop_bat, 0) as pop, COALESCE(b.nb_logts_c, 0) as nb_logts_c, b.bat_idtopo, bs.erps_nature
+    def tableQuery = """SELECT ST_Force2D(b.geom3d) as the_geom, b.bat_haut as height, b.idbat, COALESCE(MAX(p.pop_bat), 0) as pop, COALESCE(MAX(b.nb_logts_c), 0) as nb_logts_c, b.bat_idtopo, MAX(bs.erps_nature) as erps_nature
              FROM cbs_uge_input.c_batiment_s_${projectionName} b 
                 LEFT JOIN cbs_uge_input.c_population_${projectionName} p ON b.idbat = p.idbat  
                 LEFT JOIN cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s ON b.idbat = s.idbat
                 LEFT JOIN cbs_uge_input.c_batimentsensible_${projectionName} bs ON s.iderps = bs.iderps
-             WHERE ST_Intersects(b.geom3d, '${extractionEnvelopeGeometry}'::geometry)"""
+             WHERE ST_Intersects(b.geom3d, '${extractionEnvelopeGeometry}'::geometry)
+             GROUP BY b.idbat, b.geom3d, b.bat_haut, b.bat_idtopo"""
 
     try( Statement st = pgConnection.createStatement()
          ResultSet rs = st.executeQuery(tableQuery)) {

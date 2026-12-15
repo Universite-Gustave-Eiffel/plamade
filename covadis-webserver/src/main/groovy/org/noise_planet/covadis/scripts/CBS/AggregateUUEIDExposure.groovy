@@ -93,6 +93,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
     def postgisConfig = h2sql.firstRow("SELECT * FROM POSTGIS_CONFIGURATION")
 
     String projectionName = (input.projectionName ?: "hexa") as String
+    def projectionCode = Generate_roads_sources.getSRIDFromTableExtensionName()[projectionName]
     List<String> uueidList = (input.uueids ?: "").toString()
             .split(/[\s,;]+/)
             .collect { it.trim() }
@@ -184,7 +185,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                    ON bs.iderps = s.iderps
             LEFT JOIN LATERAL (
                 SELECT d.insee_dep
-                FROM cbs_uge_input.nm_departement_2154 d
+                FROM cbs_uge_input.nm_departement_${projectionCode} d
                 WHERE ST_Intersects(ST_Centroid(b.geom3d), d.the_geom)
                 ORDER BY d.insee_dep
                 LIMIT 1
