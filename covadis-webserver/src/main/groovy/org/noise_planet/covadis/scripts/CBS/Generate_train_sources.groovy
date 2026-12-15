@@ -71,6 +71,9 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 logger.info("Connected to PostgreSQL database")
                 pgConnection.setAutoCommit(true)
                 def projectionName = input.projectionName as String
+                if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(projectionName)) {
+                    throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+                }
                 // Fetch train data tables
                 copyTrainTableFromPostgres(pgConnection, connection)
 
