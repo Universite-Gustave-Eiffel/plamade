@@ -92,6 +92,14 @@ outputs = [result: [name: 'Result output string', title: 'Result output string',
 def exec(Connection connection, Map input, ProgressVisitor progress) {
 
     Logger logger = LoggerFactory.getLogger(this.class)
+    String department = input.department as String
+    if (department == null || !(department ==~ /^[0-9A-Za-z]{1,3}$/)) {
+        throw new IllegalArgumentException("Invalid department code: ${department}")
+    }
+    String projectionName = input.projectionName as String
+    if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(projectionName)) {
+        throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+    }
 
     // Fetch PostGIS connection settings from the configuration table
     Sql h2sql = new Sql(connection)
@@ -116,15 +124,15 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         def codeDeptToNuts = ComputePerUUEID.fetchCodeDeptToNutsMap(sql)
 
         def tempDirectory = File.createTempDir()
-        String databaseName = "h2_${input.department}_" + System.currentTimeSeconds()
+        String databaseName = "h2_${department}_" + System.currentTimeSeconds()
         // Create a local H2 database for this task
         DataSource h2DataSource = DatabaseManagement.createH2DataSource(tempDirectory.getAbsolutePath(),
                 databaseName, "sa", "sa", "", true)
-        logger.info("Create database for department ${input.department} in directory: $tempDirectory")
+        logger.info("Create database for department ${department} in directory: $tempDirectory")
         try {
             ComputePerUUEID.copyConfigurationTables(h2DataSource, connection)
 
-            computeForDepartment(input.department as String, h2DataSource, pgConnection, progress, input, mainConfiguration, codeDeptToNuts)
+            computeForDepartment(department, h2DataSource, pgConnection, progress, input, mainConfiguration, codeDeptToNuts)
 
             ComputePerUUEID.copyRaysTableToMainConnection(h2DataSource, input, connection)
         } finally {
@@ -339,7 +347,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
                 def nutsCode = ""
                 def codeDept = department.length() < 3 ? department.padLeft(3, '0') : department
                 try {
-                    nutsCode = codeDeptToNuts.get(codeDept)
+                    nutsCode = codeDeptToNuts.get(codeDept) ?: ""
                 } catch (NumberFormatException e) {
                     logger.error("Invalid department code: {}", department)
                 }
@@ -350,6 +358,9 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
                 ComputePerUUEID.generateBuildingsFacadeExpo(h2Connection)
 
                 def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
+                if (cpiData == null) {
+                    throw new IllegalArgumentException("No CPI data for department '${codeDept}'")
+                }
                 logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
                 ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer)
 

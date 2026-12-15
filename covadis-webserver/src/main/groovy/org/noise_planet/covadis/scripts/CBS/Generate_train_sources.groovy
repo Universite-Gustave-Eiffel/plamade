@@ -54,6 +54,9 @@ public static final String RailwayVehicles = "/org/noise_planet/covadis/scripts/
 def exec(Connection connection, Map input, ProgressVisitor progress) {
 
         Logger logger = LoggerFactory.getLogger(this.class)
+        if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(input.projectionName as String)) {
+            throw new IllegalArgumentException("Invalid projectionName: ${input.projectionName}")
+        }
 
         // Fetch PostGIS connection settings from the configuration table
         Sql h2sql = new Sql(connection)

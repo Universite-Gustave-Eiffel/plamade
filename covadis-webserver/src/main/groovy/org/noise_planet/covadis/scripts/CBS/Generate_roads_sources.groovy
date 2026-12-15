@@ -50,6 +50,9 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         logger.info("Create merged traffic table")
         // Generate Traffic table that will be used as an input
         def projectionName = input.projectionName as String
+        if (!getSRIDFromTableExtensionName().containsKey(projectionName)) {
+            throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+        }
         def trafficTableName = createMergeTrafficTable(projectionName, sql)
 
         // Create EMISSION TABLE

@@ -67,6 +67,14 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
     }
 
     def postgisConfig = h2sql.firstRow("SELECT * FROM POSTGIS_CONFIGURATION")
+    String uueid = input.uueid as String
+    if (uueid == null || !(uueid ==~ /^[A-Za-z0-9_]+$/)) {
+        throw new IllegalArgumentException("Invalid UUEID: ${uueid}")
+    }
+    String projectionName = input.projectionName as String
+    if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(projectionName)) {
+        throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+    }
 
     try (DataSource dataSource = PostGISUtilities.createPostgisDataSource(
             postgisConfig['user_name'] as String,
@@ -78,9 +86,6 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         Sql sql = new Sql(pgConnection)
 
         def mainConfiguration = sql.firstRow("SELECT * FROM cbs_uge_input.nm_conf WHERE confid = ${input.conf}" as String)
-
-        String uueid = input.uueid as String
-        String projectionName = input.projectionName as String
 
         def tempDirectory = File.createTempDir()
         // Create a local H2 database for this task

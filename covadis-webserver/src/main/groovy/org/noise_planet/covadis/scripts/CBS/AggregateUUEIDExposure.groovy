@@ -126,6 +126,9 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             throw new IllegalArgumentException("Invalid output table name: ${tableName}")
         }
     }
+    if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(projectionName)) {
+        throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+    }
 
     try (DataSource dataSource = PostGISUtilities.createPostgisDataSource(
             postgisConfig['user_name'] as String,
