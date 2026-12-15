@@ -141,7 +141,7 @@ static convertTrafficToNoiseSources(Connection connection) {
                         '' as bridge,
                         pos_sol LIKE '-%' as istunnel,
                         VITESSE as comspd,
-                        (CASE WHEN ligne.typeligne = '01' THEN 'SNCF' ELSE 'SNCF_LGV' END) as PLATFORM,
+                        (CASE WHEN ligne.typeligne = '01' THEN 'SNCF_LGV' ELSE 'SNCF' END) as PLATFORM,
                         ligne.uueid,
                         t.pos_sol,
                         t.largempris as RAILWIDTH
