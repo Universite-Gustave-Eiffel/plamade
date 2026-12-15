@@ -121,7 +121,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         def mainConfiguration = ComputePerUUEID.fetchNoiseModellingConfiguration(sql, input.conf as Integer)
 
         // Fetch nuts table
-        def codeDeptToNuts = ComputePerUUEID.fetchCodeDeptToNutsMap(sql)
+        def codeDeptToNuts = ComputePerUUEID.fetchCodeDeptToNutsMap(sql).withDefault { "" }
 
         def tempDirectory = File.createTempDir()
         String databaseName = "h2_${department}_" + System.currentTimeSeconds()
@@ -267,6 +267,10 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
         // Look for the station near the centroid of the department
         ComputePerUUEID.fetchAtmosphericPeriodFromStations(input, pgConnection, extractionEnvelopeGeometry.centroid, h2Connection, new EmptyProgressVisitor())
     }
+    def checkedCodeDept = department.length() < 3 ? department.padLeft(3, '0') : department
+    if (pgSql.firstRow("SELECT 1 FROM cbs_uge_input.CPI WHERE codedept = $checkedCodeDept" as String) == null) {
+        throw new IllegalArgumentException("No CPI data for department '${checkedCodeDept}'")
+    }
     // Separate propagation for roads and rails but common input data
     ProgressVisitor sourceProgress = departmentProgress.subProcess(2)
 
@@ -347,7 +351,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
                 def nutsCode = ""
                 def codeDept = department.length() < 3 ? department.padLeft(3, '0') : department
                 try {
-                    nutsCode = codeDeptToNuts.get(codeDept) ?: ""
+                    nutsCode = codeDeptToNuts.get(codeDept)
                 } catch (NumberFormatException e) {
                     logger.error("Invalid department code: {}", department)
                 }
@@ -358,9 +362,6 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
                 ComputePerUUEID.generateBuildingsFacadeExpo(h2Connection)
 
                 def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
-                if (cpiData == null) {
-                    throw new IllegalArgumentException("No CPI data for department '${codeDept}'")
-                }
                 logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
                 ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer)
 
