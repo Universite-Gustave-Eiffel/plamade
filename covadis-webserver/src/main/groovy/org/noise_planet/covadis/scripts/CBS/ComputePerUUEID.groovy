@@ -1425,7 +1425,7 @@ static enrichDemWithRoads(Map input, Connection h2Connection, Connection pgConne
     // Enlarge the road width in order to make a platform that would cover the road's noise barriers
     def roadQuery = """SELECT geom as the_geom, (largeur * (1.5 + 2.0 * (largeur-3.0) / 25.0)) as width
         FROM cbs_uge_input.n_routier_troncon_l_${input.projectionName}
-        WHERE $sqlFilterCondition and pos_sol = '$posSol' and (franchisst is null or franchisst = 'Pont') and not st_zmin(geom) == -1000"""
+        WHERE $sqlFilterCondition and pos_sol = '$posSol' and (franchisst is null or franchisst = 'Pont') and not st_zmin(geom) = -1000"""
     try( Statement st = pgConnection.createStatement()
          ResultSet rs = st.executeQuery(roadQuery)) {
         PostGISUtilities.copyResultSetToDatabase(pgConnection, rs, h2Connection, "ROADS", true, batchSize)
@@ -1452,7 +1452,7 @@ static enrichDemWithRails(Map input, Connection h2Connection, Connection pgConne
 
     // Fetch rails table with altitude with the same pos_sol and envelope, already fetched enriched dem points from roads/rails will be removed
     try( Statement st = pgConnection.createStatement()
-         ResultSet rs = st.executeQuery("""SELECT * FROM cbs_uge_output.ferroviaire_troncon_${input.projectionName} WHERE $sqlFilterCondition and pos_sol='$posSol' and not st_zmin(the_geom) == -1000""" as String)) {
+         ResultSet rs = st.executeQuery("""SELECT * FROM cbs_uge_output.ferroviaire_troncon_${input.projectionName} WHERE $sqlFilterCondition and pos_sol='$posSol' and not st_zmin(the_geom) = -1000""" as String)) {
         PostGISUtilities.copyResultSetToDatabase(pgConnection, rs, h2Connection, "FERROVIAIRE_TRONCON", true, batchSize)
     }
 
