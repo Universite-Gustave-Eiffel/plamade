@@ -336,14 +336,24 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
             if (!(input.containsKey("receiver_rays") && (input.receiver_rays as String).length() > 0)) {
                 // Generate IsoContours
                 // Convert 78 to 078 and A71 to A71
-                def nutsCode = ""
-                def codeDept = department.length() < 3 ? department.padLeft(3, '0') : department
-                try {
-                    nutsCode = codeDeptToNuts.get(codeDept)
-                } catch (NumberFormatException e) {
-                    logger.error("Invalid department code: {}", department)
+            def nutsCode = ""
+            def codeDept = department.length() < 3 ? department.padLeft(3, '0') : department
+            try {
+                nutsCode = codeDeptToNuts.get(codeDept)
+            } catch (NumberFormatException e) {
+                logger.error("Invalid department code: {}", department)
+            }
+            def railSource = NoiseSource.HIGH_SPEED_TRAIN
+            if (source != "road") {
+                def lineTypes = pgSql.rows("""SELECT DISTINCT fl.typeligne
+                    FROM cbs_uge_input.n_ferroviaire_ligne fl
+                    INNER JOIN cbs_uge_output.ferroviaire_troncon_${input.projectionName} ft ON fl.uueid = ft.uueid
+                    WHERE ST_Intersects(ft.the_geom, '$extractionEnvelopeGeometryWKT'::geometry)""" as String).collect { it.typeligne as String }
+                if (lineTypes && lineTypes.every { it != "01" }) {
+                    railSource = NoiseSource.CONVENTIONAL_TRAIN
                 }
-                ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), source == "road" ? NoiseSource.ROAD : NoiseSource.HIGH_SPEED_TRAIN)
+            }
+            ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), source == "road" ? NoiseSource.ROAD : railSource)
 
                 cutCbsByDepartmentPolygon(input, pgConnection, h2Connection)
 

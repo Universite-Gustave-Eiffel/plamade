@@ -58,6 +58,13 @@ inputs = [
                 default    : false,
                 type        : Boolean.class
         ],
+        exportTrianglesGeometries: [
+                name        : 'Export triangles geometries',
+                title       : 'Export triangles geometries',
+                description : 'If enabled, export the generated triangles as geometries',
+                default    : false,
+                type        : Boolean.class
+        ],
         fenceNegativeBuffer             : [
                 name       : 'Negative buffer',
                 title      : 'Negative buffer',
@@ -77,7 +84,7 @@ inputs = [
 outputs = [result: [name: 'Result output string', title: 'Result output string', description: 'Result table name. Can be used as input for another WPS process', type: String.class]]
 
 def exec(Connection connection, Map input, ProgressVisitor progress) {
-    Logger logger = LoggerFactory.getLogger("tutorial")
+    Logger logger = LoggerFactory.getLogger(this.class)
 
     // Fetch PostGIS connection settings from the configuration table
     Sql h2sql = new Sql(connection)
@@ -86,6 +93,11 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
     }
 
     def postgisConfig = h2sql.firstRow("SELECT * FROM POSTGIS_CONFIGURATION")
+    def projectionName = input.projectionName as String
+    if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(projectionName)) {
+        throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+    }
+    def receiversOutputTableName = "cbs_uge_output.receivers_${projectionName}"
 
     try (DataSource dataSource = PostGISUtilities.createPostgisDataSource(
             postgisConfig['user_name'] as String,
@@ -94,14 +106,15 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
          Connection pgConnection = dataSource.getConnection()) {
         logger.info("Connected to PostgreSQL database")
         Sql sql = new Sql(pgConnection)
-        def projectionName = input.projectionName as String
+        sql.execute("""CREATE TEMP TABLE DELAUNAY_SRC_TABLE AS
+            SELECT THE_GEOM FROM cbs_uge_output.routier_emission_${projectionName}
+            UNION ALL
+            SELECT THE_GEOM FROM cbs_uge_output.ferroviaire_emission_${projectionName};""" as String)
 
-
-        def receiversOutputTableName = "cbs_uge_output.receivers_${projectionName}"
         new Delaunay_Grid().exec(pgConnection, [
                 fenceTableName: "cbs_uge_input.c_naturesol_${projectionName}",
                 tableBuilding: "cbs_uge_input.c_batiment_s_${projectionName}",
-                sourcesTableName: "cbs_uge_output.routier_emission_${projectionName}",
+                sourcesTableName: "DELAUNAY_SRC_TABLE",
                 maxCellDist: input['maxCellDist'] as Double,
                 skipCellNoSourcesMinimalDistance: input['skipCellNoSourcesMinimalDistance'] as Double,
                 maxArea: input['maxArea'] as Double,
@@ -118,5 +131,5 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
     }
 
     // Return results
-    return [result: input['outputTableName'] as String]
+    return [result: receiversOutputTableName]
 }
