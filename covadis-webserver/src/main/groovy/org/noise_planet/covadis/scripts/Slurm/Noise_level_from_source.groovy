@@ -523,8 +523,10 @@ static Map<String, String> parseSkopeoInspectOutput(List<String> shaOutput) {
         // Get the last tag that starts with 'sha-'
         List repoTags = json.RepoTags as List
         if (repoTags != null && !repoTags.isEmpty()) {
-            def commitTag = repoTags.last()
-            remoteSha = commitTag?.replace("sha-", "")
+            List commitTags = repoTags.findAll { it?.toString()?.startsWith("sha-") }
+            if (!commitTags.isEmpty()) {
+                remoteSha = commitTags.last().toString().replace("sha-", "")
+            }
         }
         digest = json.Digest
     } catch (Exception e) {

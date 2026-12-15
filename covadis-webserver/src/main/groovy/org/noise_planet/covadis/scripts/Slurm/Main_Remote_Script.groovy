@@ -120,12 +120,17 @@ static def filterReceivers(Connection connection, int minTaskId, int maxTaskId, 
     int totalReceivers = sql.firstRow(countReceiversQuery)[0] as Integer
     int receiversPerTask = (int) Math.ceil((double) totalReceivers / (maxTaskId - minTaskId + 1))
     int offset = (taskId - minTaskId) * receiversPerTask
+    Logger logger = LoggerFactory.getLogger("Main_Remote_Script")
+    if (totalReceivers == 0 || offset >= totalReceivers) {
+        sql.execute("DELETE FROM $receivers_table_name".toString())
+        logger.info("Task $taskId has no receivers to process (total: $totalReceivers)")
+        return
+    }
     int limit = Math.min(receiversPerTask, totalReceivers - offset)
     // Order the receivers table using the primary key
     // delete receivers not to be processed by this task
     int firstReceiverPrimaryKey = sql.firstRow("SELECT ${pkNameAndIndex.first()} FROM $receivers_table_name ORDER BY ${pkNameAndIndex.first()} LIMIT 1 OFFSET $offset".toString())[0] as Integer
     int lastReceiverPrimaryKey = sql.firstRow("SELECT ${pkNameAndIndex.first()} FROM $receivers_table_name ORDER BY ${pkNameAndIndex.first()} LIMIT 1 OFFSET ${offset + limit - 1}".toString())[0] as Integer
-    Logger logger = LoggerFactory.getLogger("Main_Remote_Script")
     logger.info("Task $taskId processing receivers with primary keys between $firstReceiverPrimaryKey and $lastReceiverPrimaryKey (total: $totalReceivers, per task: $receiversPerTask)")
     sql.execute("""DELETE FROM $receivers_table_name WHERE ${pkNameAndIndex.first()} < $firstReceiverPrimaryKey OR ${pkNameAndIndex.first()} > $lastReceiverPrimaryKey""".toString())
 
