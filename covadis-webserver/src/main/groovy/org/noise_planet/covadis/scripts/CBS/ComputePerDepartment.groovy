@@ -133,6 +133,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 ((Closeable) h2DataSource).close()
             }
             new File(tempDirectory, "${databaseName}.mv.db").delete()
+            tempDirectory.deleteDir()
         }
         // Return results
         return [result: "OK"]
