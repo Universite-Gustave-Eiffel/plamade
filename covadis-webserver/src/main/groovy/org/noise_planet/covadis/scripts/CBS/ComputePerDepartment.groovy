@@ -425,39 +425,9 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
 
     tableExists = JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.expo_global_dept")
     if(tableExists) {
-        String migrationSql = '''
-            DO $$
-            DECLARE
-                pk_name text;
-                pk_columns name[];
-            BEGIN
-                SELECT c.conname, array_agg(a.attname ORDER BY a.attnum)
-                  INTO pk_name, pk_columns
-                  FROM pg_constraint c
-                  JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
-                 WHERE c.conrelid = 'cbs_uge_output.expo_global_dept'::regclass
-                   AND c.contype = 'p'
-                 GROUP BY c.conname;
-                IF pk_columns IS NOT DISTINCT FROM ARRAY['insee_dep', 'typesource']::name[] THEN
-                    RETURN;
-                END IF;
-                IF pk_name IS NOT NULL THEN
-                    EXECUTE format('ALTER TABLE cbs_uge_output.expo_global_dept DROP CONSTRAINT %I', pk_name);
-                END IF;
-                IF EXISTS (SELECT 1 FROM cbs_uge_output.expo_global_dept WHERE insee_dep IS NULL OR typesource IS NULL)
-                    OR EXISTS (SELECT 1 FROM cbs_uge_output.expo_global_dept GROUP BY insee_dep, typesource HAVING count(*) > 1) THEN
-                    RAISE WARNING 'Primary key on cbs_uge_output.expo_global_dept not created due to NULL or duplicate rows';
-                    RETURN;
-                END IF;
-                ALTER TABLE cbs_uge_output.expo_global_dept ALTER COLUMN insee_dep SET NOT NULL;
-                ALTER TABLE cbs_uge_output.expo_global_dept ALTER COLUMN typesource SET NOT NULL;
-                ALTER TABLE cbs_uge_output.expo_global_dept ADD PRIMARY KEY (insee_dep, typesource);
-            END
-            $$;
-        '''
-        DataBaseUtilities.parseScript(migrationSql + """
+        DataBaseUtilities.parseScript("""
             DELETE FROM cbs_uge_output.expo_global_dept WHERE insee_dep = '$department' and typesource = '$typeSource';
-        """.toString(), pgConnection, new EmptyProgressVisitor(), logger)
+        """, pgConnection, new EmptyProgressVisitor(), logger)
     }
     try( Statement st = h2Connection.createStatement()
          ResultSet rs = st.executeQuery("""SELECT '$department' insee_dep, '$nutsCode' as NUTSCODE ,'${typeSource}' as typesource, CPI, HA, HSD, TOTAL_POP FROM EXPO_GLOBAL""")) {
