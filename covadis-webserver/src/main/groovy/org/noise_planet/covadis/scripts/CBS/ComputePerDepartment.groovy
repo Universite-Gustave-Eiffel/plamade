@@ -220,6 +220,12 @@ static def fetchRails(Map input, Connection pgConnection, Connection h2Connectio
 def computeForDepartment(String department, DataSource h2DataSource, Connection pgConnection, ProgressVisitor progress, Map input, Map mainConfiguration, Map<String, String> codeDeptToNuts) {
     def pgSql = new Sql(pgConnection)
     Logger logger = LoggerFactory.getLogger(this.class)
+    if (department == null || !(department ==~ /^[0-9A-Za-z]{1,3}$/)) {
+        throw new IllegalArgumentException("Invalid department code: ${department}")
+    }
+    if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(input.projectionName as String)) {
+        throw new IllegalArgumentException("Invalid projectionName: ${input.projectionName}")
+    }
     logger.info("Computing for department: $department")
     ProgressVisitor departmentProgress = progress.subProcess(2)
     String extractionEnvelopeGeometryWKT
@@ -561,5 +567,6 @@ static void cutCbsByDepartmentPolygon(Map input,Connection pgConnection, Connect
     // Remove empty geometries
     h2Sql.executeUpdate("""
         DELETE FROM ISOPHONES WHERE ST_ISEMPTY(THE_GEOM);
+        UPDATE ISOPHONES SET AREA = ST_AREA(THE_GEOM) / 1e6;
     """)
 }

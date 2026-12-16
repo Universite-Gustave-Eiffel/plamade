@@ -816,7 +816,7 @@ static def generateHealthStatistics(Connection h2Connection, double cpiPerPerson
             (
                 (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) * $population)
                 / 
-                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 1 END AS DOUBLE)) + $population)
+                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) + $population)
             ) * CAST(${cpiPerPersonPerYear} AS DOUBLE) AS cpi,        
             SUM(CAST(CASE WHEN indicetype = 'LD' THEN HA ELSE 0 END AS DOUBLE)) AS ha,
             SUM(CAST(CASE WHEN indicetype = 'LN' THEN HSD ELSE 0 END AS DOUBLE)) AS hsd,
@@ -937,12 +937,7 @@ static def generateIsoCaseStatement(String period, String isoClass) {
     List<Double> levels = isoClass.split(',').collect { it.toDouble() }
     String prefix = (period == 'LD') ? 'Lden' : 'Lnight'
 
-    // If only one range exists (e.g., 68.0, 200.0), return the label directly
-    if (levels.size() == 2) {
-        return "'${prefix}GreaterThan${levels[0].toInteger()}'"
-    }
-
-    // Otherwise, generate the full CASE statement
+    // Generate the full CASE statement
     StringBuilder sb = new StringBuilder("(CASE ")
     for (int i = 0; i < levels.size() - 1; i++) {
         double start = levels[i]
@@ -983,17 +978,17 @@ static def generateCBS(Connection h2Connection, ProgressVisitor progress, NoiseS
 
     if(source == NoiseSource.ROAD || source == NoiseSource.HIGH_SPEED_TRAIN) {
         // CBS C - Day/Evening/Night
-        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_DEN_MERGED", "68.0,200.0", "LD", "C", "ISOLVL = 1", source == NoiseSource.ROAD)
+        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_DEN_MERGED", "68.0,200.0", "LD", "C", "ISOLVL > 0", source == NoiseSource.ROAD)
 
         // CBS C - Night
-        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_NIGHT_MERGED", "62.0,200.0", "LN", "C", "ISOLVL = 1", source == NoiseSource.ROAD)
+        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_NIGHT_MERGED", "62.0,200.0", "LN", "C", "ISOLVL > 0", source == NoiseSource.ROAD)
     } else {
         // Conventional train
         // CBS C - Day/Evening/Night
-        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_DEN_MERGED", "73.0,200.0", "LD", "C", "ISOLVL = 1", false)
+        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_DEN_MERGED", "73.0,200.0", "LD", "C", "ISOLVL > 0", false)
 
         // CBS C - Night
-        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_NIGHT_MERGED", "65.0,200.0", "LN", "C", "ISOLVL = 1", false)
+        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_NIGHT_MERGED", "65.0,200.0", "LN", "C", "ISOLVL > 0", false)
     }
 }
 
@@ -1054,6 +1049,29 @@ static def generateIsoClassSql(String fieldName, String rangeStr) {
 }
 
 /**
+ * Generates an H2 CASE statement mapping ISOLABEL to the matching ISOLVL index produced by Create_Isosurface.
+ * @param isoClass e.g., "55.0,60.0,65.0,70.0,75.0,200.0"
+ */
+static def generateIsoLevelSql(String isoClass, String fieldName = "ISOLABEL") {
+    List<Double> levels = isoClass.split(',').collect { it.toDouble() }
+    def fmt = { Double d -> d % 1 == 0 ? d.toInteger().toString() : d.toString() }
+    StringBuilder sb = new StringBuilder("(CASE ${fieldName} ")
+    for (int i = 0; i < levels.size(); i++) {
+        String label
+        if (i == 0) {
+            label = "-${fmt(levels[0])}"
+        } else if (i < levels.size() - 1) {
+            label = "${fmt(levels[i - 1])}-${fmt(levels[i])}"
+        } else {
+            label = "${fmt(levels[i - 1])}+"
+        }
+        sb.append("WHEN '${label}' THEN ${i} ")
+    }
+    sb.append("ELSE NULL END)")
+    return sb.toString()
+}
+
+/**
  * Main sub-function to process Isosurfaces and Insert into ISOPHONES
  * @param conn H2 database connection
  * @param progress Progression instance
@@ -1079,6 +1097,7 @@ private static void processIsoContouring(Connection conn, ProgressVisitor progre
 
     // For IsoSurface convert in sql the LAEQ value into the expected ISOLABEL that should be produced by Create_Isosurface block
     def caseWhenSql = generateIsoClassSql("MIN(LAEQ)", isoClass)
+    def isoLevelSql = generateIsoLevelSql(isoClass, "B.isolabel")
 
     def typeSource = roads ? 'R' : 'F'
     // Insert results into ISOPHONES
@@ -1088,8 +1107,13 @@ private static void processIsoContouring(Connection conn, ProgressVisitor progre
         CREATE TABLE BUILDINGS_MINIMUM_LEVEL(build_pk int not null primary key, isolabel varchar) AS SELECT build_pk, $caseWhenSql MIN_LAEQ FROM $sourceTable S 
             INNER JOIN TRIANGLES_OVER_BUILDINGS T ON (S.IDRECEIVER = T.PK_1 OR S.IDRECEIVER = T.PK_2 OR 
             S.IDRECEIVER = T.PK_3) GROUP BY build_pk;
+        ALTER TABLE CONTOURING_NOISE_MAP ADD COLUMN IF NOT EXISTS UNDER_BUILDING BOOLEAN DEFAULT FALSE;
         -- Merge current isocontour with the triangles under buildings using the isolabel value extracted from the LAEQ of all the receivers of the same building
-        INSERT INTO CONTOURING_NOISE_MAP(THE_GEOM, ISOLABEL, ISOLVL) SELECT THE_GEOM, (SELECT isolabel FROM BUILDINGS_MINIMUM_LEVEL WHERE build_pk = T.build_pk), 99 FROM TRIANGLES_OVER_BUILDINGS T;
+        INSERT INTO CONTOURING_NOISE_MAP(THE_GEOM, ISOLABEL, ISOLVL, UNDER_BUILDING)
+        SELECT T.THE_GEOM, B.isolabel, $isoLevelSql, TRUE
+        FROM TRIANGLES_OVER_BUILDINGS T
+        INNER JOIN BUILDINGS_MINIMUM_LEVEL B ON B.build_pk = T.build_pk
+        WHERE B.isolabel IS NOT NULL;
         -- Insert standard isophones value from contouring noise map
         INSERT INTO ISOPHONES(the_geom, area, period, noiselevel, cbstype, typesource) 
         SELECT ST_Multi(ST_Union(ST_Accum(THE_GEOM))) THE_GEOM, SUM(st_area(the_geom)) / 1e6 area, 
