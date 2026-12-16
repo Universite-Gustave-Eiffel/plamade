@@ -263,7 +263,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
     ProgressVisitor sourceProgress = departmentProgress.subProcess(2)
 
     def sourceSources = ["road", "rail"]
-    if(input.hasProperty("computation_sources")) {
+    if(input.containsKey("computation_sources")) {
         if(input.computation_sources == "Roads") {
             sourceSources = ["road"]
         } else if (input.computation_sources == "Rails") {
@@ -281,7 +281,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
                     }
         } else {
             posSols = pgSql.rows("""SELECT DISTINCT pos_sol FROM
-                        cbs_uge_output.ferroviaire_troncon_${input.projectionName}  WHERE ST_Intersects(THE_GEOM, '$extractionEnvelopeGeometryWKT'::geometry)""" as String)
+                        cbs_uge_output.ferroviaire_troncon_${input.projectionName}  WHERE ST_Intersects(THE_GEOM, '$extractionEnvelopeGeometryWKT'::geometry) AND NOT pos_sol LIKE '-%'""" as String)
                     .collect {
                         it.pos_sol as String
                     }
