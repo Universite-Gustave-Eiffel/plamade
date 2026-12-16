@@ -73,6 +73,10 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
              Connection pgConnection = dataSource.getConnection()) {
                 logger.info("Connected to PostgreSQL database")
                 pgConnection.setAutoCommit(true)
+                def projectionName = input.projectionName as String
+                if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(projectionName)) {
+                    throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+                }
                 // Fetch train data tables
                 copyTrainTableFromPostgres(pgConnection, connection)
 
@@ -80,37 +84,37 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
 
                 // Copy output table to postgis
                 try (ResultSet resultSet = connection.createStatement().executeQuery("SELECT * FROM LW_RAILWAY")) {
-                        PostGISUtilities.copyResultSetToDatabase(connection, resultSet, pgConnection, "cbs_uge_output.ferroviaire_emission_hexa", true, batchSize);
+                        PostGISUtilities.copyResultSetToDatabase(connection, resultSet, pgConnection, "cbs_uge_output.ferroviaire_emission_${projectionName}", true, batchSize);
                 }
                 try (ResultSet resultSet = connection.createStatement().executeQuery("SELECT * FROM RAILWAY_TRACK")) {
-                        PostGISUtilities.copyResultSetToDatabase(connection, resultSet, pgConnection, "cbs_uge_output.ferroviaire_troncon_hexa", true, batchSize);
+                        PostGISUtilities.copyResultSetToDatabase(connection, resultSet, pgConnection, "cbs_uge_output.ferroviaire_troncon_${projectionName}", true, batchSize);
                 }
                 runSqlQuery(pgConnection, """
                     -- Create index on remote database                                       
-                    CREATE INDEX ON cbs_uge_output.ferroviaire_emission_hexa  USING GIST (THE_GEOM);
-                    CREATE INDEX ON cbs_uge_output.ferroviaire_troncon_hexa  USING GIST (THE_GEOM);
-                    CREATE INDEX ON cbs_uge_output.ferroviaire_emission_hexa (idtroncon);
-                    CREATE INDEX ON cbs_uge_output.ferroviaire_troncon_hexa (idsection);
-                    CREATE INDEX ON cbs_uge_output.ferroviaire_troncon_hexa (uueid);
-                    ALTER TABLE cbs_uge_output.ferroviaire_emission_hexa OWNER TO cbs_uge_group;                   
-                    ALTER TABLE cbs_uge_output.ferroviaire_troncon_hexa OWNER TO cbs_uge_group;
+                    CREATE INDEX ON cbs_uge_output.ferroviaire_emission_${projectionName}  USING GIST (THE_GEOM);
+                    CREATE INDEX ON cbs_uge_output.ferroviaire_troncon_${projectionName}  USING GIST (THE_GEOM);
+                    CREATE INDEX ON cbs_uge_output.ferroviaire_emission_${projectionName} (idtroncon);
+                    CREATE INDEX ON cbs_uge_output.ferroviaire_troncon_${projectionName} (idsection);
+                    CREATE INDEX ON cbs_uge_output.ferroviaire_troncon_${projectionName} (uueid);
+                    ALTER TABLE cbs_uge_output.ferroviaire_emission_${projectionName} OWNER TO cbs_uge_group;
+                    ALTER TABLE cbs_uge_output.ferroviaire_troncon_${projectionName} OWNER TO cbs_uge_group;
 
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.pk_section IS 'Primary key of the track section';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.the_geom IS 'Geometry of the railway section';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.idsection IS 'Identifier of the original track section (idtroncon from N_FERROVIAIRE_TRONCON_L)';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.ntrack IS 'Number of tracks';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.trackspd IS 'Maximum infrastructure speed on the section (in km/h)';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.transfer IS 'Track transfer function identifier, e.g. SNCF5, SNCF7, SNCF8 (steel bridge)';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.roughness IS 'Rail roughness identifier, e.g. SNCF1 or SNCF2';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.impact IS 'Impact noise coefficient identifier, e.g. SNCF1, empty for none';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.curvature IS 'Listed code describing the curvature of the section';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.bridge IS 'Bridge transfer function identifier, empty for none';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.istunnel IS 'Indicates whether the section is a tunnel or not (0 = no / 1 = yes)';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.comspd IS 'Commercial speed on the section (in km/h)';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.platform IS 'Platform/line type: SNCF or SNCF_LGV (high speed line)';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.uueid IS 'Identifier of the infrastructure';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.pos_sol IS 'Position index relative to the ground (negative = tunnel positive = bridge)';
-                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_hexa.railwidth IS 'Width of the railway track (D4)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.pk_section IS 'Primary key of the track section';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.the_geom IS 'Geometry of the railway section';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.idsection IS 'Identifier of the original track section (idtroncon from N_FERROVIAIRE_TRONCON_L)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.ntrack IS 'Number of tracks';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.trackspd IS 'Maximum infrastructure speed on the section (in km/h)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.transfer IS 'Track transfer function identifier, e.g. SNCF5, SNCF7, SNCF8 (steel bridge)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.roughness IS 'Rail roughness identifier, e.g. SNCF1 or SNCF2';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.impact IS 'Impact noise coefficient identifier, e.g. SNCF1, empty for none';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.curvature IS 'Listed code describing the curvature of the section';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.bridge IS 'Bridge transfer function identifier, empty for none';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.istunnel IS 'Indicates whether the section is a tunnel or not (0 = no / 1 = yes)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.comspd IS 'Commercial speed on the section (in km/h)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.platform IS 'Platform/line type: SNCF or SNCF_LGV (high speed line)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.uueid IS 'Identifier of the infrastructure';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.pos_sol IS 'Position index relative to the ground (negative = tunnel positive = bridge)';
+                    COMMENT ON COLUMN cbs_uge_output.ferroviaire_troncon_${projectionName}.railwidth IS 'Width of the railway track (D4)';
                 """)
                 // Remove local intermediate tables
                 runSqlQuery(connection, "DROP TABLE IF EXISTS RAILWAY_TRACK, LW_RAILWAY, RAILWAY_TRAFFIC;");
