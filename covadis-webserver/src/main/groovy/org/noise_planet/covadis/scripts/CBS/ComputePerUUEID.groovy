@@ -1662,9 +1662,9 @@ static def fetchAtmosphericPeriodFromStations(Map input, Connection pgConnection
         INSERT INTO ATMOSPHERIC_SETTINGS (PERIOD, WINDROSE, TEMPERATURE, PRESSURE, HUMIDITY)
         SELECT 
             'N', 
-            CONCAT_WS(',', ROUND(pfav_22_6_20, 2), ROUND(pfav_22_6_40, 2), ROUND(pfav_22_6_60, 2), ROUND(pfav_22_6_80, 2), ROUND(pfav_22_6_100, 2), ROUND(pfav_22_6_120, 2),
-             ROUND(pfav_22_6_140, 2), ROUND(pfav_22_6_160, 2), ROUND(pfav_22_6_180, 2), ROUND(pfav_22_6_200, 2), ROUND(pfav_22_6_220, 2), ROUND(pfav_22_6_240, 2), ROUND(pfav_22_6_260, 2),
-              ROUND(pfav_22_6_280, 2), ROUND(pfav_22_6_300, 2), ROUND(pfav_22_6_320, 2), ROUND(pfav_22_6_340, 2), ROUND(pfav_22_6_0, 2)),
+            CONCAT_WS(',', ROUND(pfav_22_06_20, 2), ROUND(pfav_22_06_40, 2), ROUND(pfav_22_06_60, 2), ROUND(pfav_22_06_80, 2), ROUND(pfav_22_06_100, 2), ROUND(pfav_22_06_120, 2),
+             ROUND(pfav_22_06_140, 2), ROUND(pfav_22_06_160, 2), ROUND(pfav_22_06_180, 2), ROUND(pfav_22_06_200, 2), ROUND(pfav_22_06_220, 2), ROUND(pfav_22_06_240, 2), ROUND(pfav_22_06_260, 2),
+              ROUND(pfav_22_06_280, 2), ROUND(pfav_22_06_300, 2), ROUND(pfav_22_06_320, 2), ROUND(pfav_22_06_340, 2), ROUND(pfav_22_06_0, 2)),
             temp_22_6, 
             101325, 
             hygro_22_6 * 100 
