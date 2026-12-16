@@ -428,16 +428,16 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
                 // Create the primary key
                 connection.createStatement().execute("ALTER TABLE ${NoiseMapDatabaseParameters.DEFAULT_RECEIVERS_LEVEL_TABLE_NAME} ADD PRIMARY KEY(IDRECEIVER, PERIOD);")
             }
+            // remove remote slurm working folder
+            // some safe conditions before running this command
+            if(slurmConfig.serverWorkspaceFolder && slurmConfig.serverWorkspaceFolder.trim().length() > 4) {
+                slurmSession.runCommand(String.format("rm -rfv %s", slurmConfig.serverWorkspaceFolder), true)
+            }
         } finally {
             try {
                 SlurmUtilities.logSlurmJobs(slurmSession, slurmConfig.serverWorkspaceFolder, bytesReadInFiles)
             } catch (Exception e) {
                 logger.warn("Unable to read remote log files", e)
-            }
-            // remove remote slurm working folder
-            // some safe conditions before running this command
-            if(slurmConfig.serverWorkspaceFolder && slurmConfig.serverWorkspaceFolder.trim().length() > 4) {
-                slurmSession.runCommand(String.format("rm -rfv %s", slurmConfig.serverWorkspaceFolder), true)
             }
             exportDir.deleteDir()
             temporaryDataDir?.toFile()?.deleteDir()
