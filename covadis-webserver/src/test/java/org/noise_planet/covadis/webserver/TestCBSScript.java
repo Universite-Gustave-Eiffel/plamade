@@ -431,6 +431,18 @@ public class TestCBSScript extends JDBCTestCase {
 
         assertNoiseLevelsMatch(expectedCbs, actualCbs);
 
+        // Conventional train must use the 73/65 dB Type C thresholds
+        try(Connection pgConnection = pgDataSource.getConnection();
+            Statement statement = pgConnection.createStatement();
+            ResultSet resultSet = statement.executeQuery(
+                    "SELECT noiselevel FROM cbs_uge_output.cbs_hexa WHERE uueid='RL_FR_00_09100496' AND cbstype='C' ORDER BY noiselevel;")) {
+            List<String> actualConvCbs = new ArrayList<>();
+            while (resultSet.next()) {
+                actualConvCbs.add(resultSet.getString("noiselevel"));
+            }
+            assertEquals(Arrays.asList("LdenGreaterThan73", "LnightGreaterThan65"), actualConvCbs);
+        }
+
         try(Connection pgConnection = pgDataSource.getConnection();
             Statement statement = pgConnection.createStatement();
             ResultSet resultSet = statement.executeQuery("SELECT COUNT(*) CPT FROM cbs_uge_output.facade_expo_hexa where uueid='RL_FR_00_07800432'")) {
@@ -736,6 +748,19 @@ public class TestCBSScript extends JDBCTestCase {
             // table must contain rows
             int rowCount = JDBCUtilities.getRowCount(pgConnection, "cbs_uge_output.ferroviaire_emission_hexa");
             assertNotEquals(0, rowCount);
+            // Check LGV / conventional platform mapping
+            Map<String, String> expectedPlatforms = Map.of(
+                    "RL_FR_00_07800432", "SNCF_LGV",
+                    "RL_FR_00_09100496", "SNCF");
+            for (Map.Entry<String, String> entry : expectedPlatforms.entrySet()) {
+                try (Statement statement = pgConnection.createStatement();
+                     ResultSet resultSet = statement.executeQuery(
+                             "SELECT DISTINCT platform FROM cbs_uge_output.ferroviaire_troncon_hexa WHERE uueid='" + entry.getKey() + "'")) {
+                    assertTrue(resultSet.next());
+                    assertEquals(entry.getValue(), resultSet.getString("platform"));
+                    assertFalse(resultSet.next());
+                }
+            }
             // Check if all train lines have been converted to line source
             String query = """
                     SELECT t.idtroncon, nt.engmoteur, max(nt.tdiurne) traffic_jour, max(nt.tnuit) traffic_nuit, max(nt.tsoir) traffic_soir
