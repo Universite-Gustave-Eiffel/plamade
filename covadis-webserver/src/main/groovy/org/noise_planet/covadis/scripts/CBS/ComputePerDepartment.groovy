@@ -305,7 +305,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
                 } else {
                     doCompute = ComputePerUUEID.GenerateReceiversFiltered(h2Connection, logger, posSol,
                             mainConfiguration.confmaxsrcdist * 1.2d as Double,
-                            ComputePerUUEID.distanceFacadeBuildingsReceivers + 0.2)
+                            ComputePerUUEID.distanceFacadeBuildingsReceivers + 0.1)
                     // add an epsilon to guaranty ignoring the closest wall
                 }
             }
