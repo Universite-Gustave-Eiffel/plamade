@@ -190,18 +190,12 @@ static truncateSources(Connection h2Connection, String extractionEnvelopeGeometr
  * @param extractionEnvelopeGeometry
  * @return
  */
-static def fetchRails(Map input, Connection pgConnection, Connection h2Connection, String posSol, String extractionEnvelopeGeometry, String railTypeligneCondition = null) {
+static def fetchRails(Map input, Connection pgConnection, Connection h2Connection, String posSol, String extractionEnvelopeGeometry) {
     Logger logger = LoggerFactory.getLogger(this.class)
     logger.info("Fetch rails sources..")
-    String typeligneJoin = ""
-    String typeligneWhere = ""
-    if (railTypeligneCondition != null && !railTypeligneCondition.isEmpty()) {
-        typeligneJoin = " INNER JOIN cbs_uge_input.n_ferroviaire_ligne fl ON (fl.uueid = ft.uueid) "
-        typeligneWhere = " AND ${railTypeligneCondition} "
-    }
     def roadsQuery = """SELECT fe.* FROM cbs_uge_output.ferroviaire_emission_${input.projectionName}  fe
-    INNER JOIN cbs_uge_output.ferroviaire_troncon_${input.projectionName} ft ON (fe.pk_section = ft.pk_section) $typeligneJoin
-      WHERE ST_Intersects(fe.THE_GEOM, '$extractionEnvelopeGeometry'::geometry) AND ft.pos_sol='$posSol' $typeligneWhere"""
+    INNER JOIN cbs_uge_output.ferroviaire_troncon_${input.projectionName} ft ON (fe.pk_section = ft.pk_section) 
+      WHERE ST_Intersects(fe.THE_GEOM, '$extractionEnvelopeGeometry'::geometry) AND pos_sol='$posSol'"""
 
     try( Statement st = pgConnection.createStatement()
          ResultSet rs = st.executeQuery(roadsQuery)) {
@@ -275,7 +269,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
     ProgressVisitor sourceProgress = departmentProgress.subProcess(2)
 
     def sourceSources = ["road", "rail"]
-    if(input.containsKey("computation_sources")) {
+    if(input.hasProperty("computation_sources")) {
         if(input.computation_sources == "Roads") {
             sourceSources = ["road"]
         } else if (input.computation_sources == "Rails") {
@@ -283,7 +277,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
         }
     }
     for (def source : sourceSources) {
-        def posSols ;
+            def posSols ;
 
         if(source == "road") {
             posSols = pgSql.rows("""SELECT DISTINCT pos_sol FROM cbs_uge_output.routier_emission_${input.projectionName} AS reg
@@ -298,165 +292,91 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
                         it.pos_sol as String
                     }
         }
-        boolean isRays = input.containsKey("receiver_rays") && (input.receiver_rays as String).length() > 0
-        def railLineTypes = []
-        if (source == "rail" && !isRays) {
-            railLineTypes = getRailLineTypes(pgSql, input, extractionEnvelopeGeometryWKT)
-        }
-        boolean mixedRail = source == "rail" && !isRays &&
-                railLineTypes.contains("01") && railLineTypes.any { it != "01" }
 
-        if (mixedRail) {
-            ProgressVisitor railProgress = sourceProgress.subProcess(2)
-            boolean hasLgv = false
-            boolean hasConv = false
-            def lgvPosSols = simulatePosSols(input, pgConnection, h2DataSource, mainConfiguration, source,
-                    "fl.typeligne = '01'", new ArrayList<>(posSols), extractionEnvelopeGeometryWKT,
-                    posSols.isEmpty() ? new EmptyProgressVisitor() : railProgress.subProcess(posSols.size()), logger)
-            if (!lgvPosSols.isEmpty()) {
-                try (Connection h2Connection = h2DataSource.getConnection()) {
-                    ComputePerUUEID.mergeReceiversLevels(lgvPosSols, h2Connection)
-                    ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), NoiseSource.HIGH_SPEED_TRAIN)
-                    saveTypeCIsoPhones(h2Connection, "ISOPHONES_C_LGV")
-                    renameReceiversLevelMerged(h2Connection, "RECEIVERS_LEVEL_MERGED_LGV")
-                    hasLgv = true
-                }
-            }
-            def convPosSols = simulatePosSols(input, pgConnection, h2DataSource, mainConfiguration, source,
-                    "(fl.typeligne <> '01' OR fl.typeligne IS NULL)", new ArrayList<>(posSols), extractionEnvelopeGeometryWKT,
-                    posSols.isEmpty() ? new EmptyProgressVisitor() : railProgress.subProcess(posSols.size()), logger)
-            if (!convPosSols.isEmpty()) {
-                try (Connection h2Connection = h2DataSource.getConnection()) {
-                    ComputePerUUEID.mergeReceiversLevels(convPosSols, h2Connection)
-                    ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), NoiseSource.CONVENTIONAL_TRAIN)
-                    saveTypeCIsoPhones(h2Connection, "ISOPHONES_C_CONV")
-                    renameReceiversLevelMerged(h2Connection, "RECEIVERS_LEVEL_MERGED_CONV")
-                    hasConv = true
-                }
-            }
-            if (!hasLgv && !hasConv) {
-                continue
-            }
+        ProgressVisitor solProgress = sourceProgress.subProcess(posSols.size())
+        new ArrayList<>(posSols).forEach { String posSol ->
+            logger.info("Compute for pos_sol = $posSol for $source sources")
+            boolean doCompute
             try (Connection h2Connection = h2DataSource.getConnection()) {
-                if (hasLgv && hasConv) {
-                    ComputePerUUEID.mergeReceiversLevelTables(h2Connection, "RECEIVERS_LEVEL_MERGED_LGV", "RECEIVERS_LEVEL_MERGED_CONV")
-                } else if (hasLgv) {
-                    ComputePerUUEID.runSqlQuery(h2Connection, "ALTER TABLE RECEIVERS_LEVEL_MERGED_LGV RENAME TO RECEIVERS_LEVEL_MERGED" as String)
+                if(source == "road") {
+                    fetchRoads(input, pgConnection, h2Connection, posSol, extractionEnvelopeGeometryWKT)
                 } else {
-                    ComputePerUUEID.runSqlQuery(h2Connection, "ALTER TABLE RECEIVERS_LEVEL_MERGED_CONV RENAME TO RECEIVERS_LEVEL_MERGED" as String)
+                    fetchRails(input, pgConnection, h2Connection, posSol, extractionEnvelopeGeometryWKT)
                 }
-                ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), NoiseSource.HIGH_SPEED_TRAIN)
-                ComputePerUUEID.runSqlQuery(h2Connection, """
-                    DELETE FROM ISOPHONES WHERE cbstype = 'C';
-                    ${hasLgv ? "INSERT INTO ISOPHONES SELECT * FROM ISOPHONES_C_LGV;" : ""}
-                    ${hasConv ? "INSERT INTO ISOPHONES SELECT * FROM ISOPHONES_C_CONV;" : ""}
-                """ as String)
-                def codeDept = department.length() < 3 ? department.padLeft(3, '0') : department
-                def nutsCode = codeDeptToNuts.get(codeDept) ?: ""
-                generateAndUploadDepartmentResults(input, pgConnection, h2Connection, department, nutsCode, 'F', logger)
+
+                if (input.containsKey("receiver_rays") && (input.receiver_rays as String).length() > 0) {
+                    doCompute = true
+                    ComputePerUUEID.generateDebugReceiver(h2Connection, input)
+                } else {
+                    doCompute = ComputePerUUEID.GenerateReceiversFiltered(h2Connection, logger, posSol,
+                            mainConfiguration.confmaxsrcdist * 1.2d as Double,
+                            ComputePerUUEID.distanceFacadeBuildingsReceivers + 0.2)
+                    // add an epsilon to guaranty ignoring the closest wall
+                }
             }
-            continue
+
+            if (doCompute) {
+                try (Connection h2Connection = h2DataSource.getConnection()) {
+                    // Adapt the DEM with this special road/train infrastructure height platforms
+                    if(source == "road") {
+                        ComputePerUUEID.enrichDemWithRoads(input, h2Connection, pgConnection, new EmptyProgressVisitor(), posSol, "ST_Intersects(geom, '$extractionEnvelopeGeometryWKT'::geometry)")
+                    } else {
+                        ComputePerUUEID.enrichDemWithRails(input, h2Connection, pgConnection, posSol, "ST_Intersects(the_geom, '$extractionEnvelopeGeometryWKT'::geometry)")
+                    }
+                }
+                // Run the simulation with this road height
+                ComputePerUUEID.runSimulation(input, mainConfiguration, h2DataSource, posSol, solProgress)
+                ComputePerUUEID.mergeOutputRaysTable(h2DataSource, input, posSol)
+            } else {
+                logger.info("Skip pos_sol {}", posSol)
+                posSols.removeElement(posSol)
+                solProgress.endStep()
+            }
         }
 
-        posSols = simulatePosSols(input, pgConnection, h2DataSource, mainConfiguration, source, null, posSols,
-                extractionEnvelopeGeometryWKT,
-                posSols.isEmpty() ? new EmptyProgressVisitor() : sourceProgress.subProcess(posSols.size()), logger)
 
         try (Connection h2Connection = h2DataSource.getConnection()) {
             // Merge noise levels for each pos sols
             ComputePerUUEID.mergeReceiversLevels(posSols, h2Connection)
 
-            if (!isRays) {
-                def codeDept = department.length() < 3 ? department.padLeft(3, '0') : department
-                def nutsCode = codeDeptToNuts.get(codeDept) ?: ""
-                NoiseSource cbsSource = NoiseSource.ROAD
-                if (source != "road") {
-                    cbsSource = (railLineTypes && railLineTypes.every { it != "01" }) ?
-                            NoiseSource.CONVENTIONAL_TRAIN : NoiseSource.HIGH_SPEED_TRAIN
+            if (!(input.containsKey("receiver_rays") && (input.receiver_rays as String).length() > 0)) {
+                // Generate IsoContours
+                // Convert 78 to 078 and A71 to A71
+            def nutsCode = ""
+            def codeDept = department.length() < 3 ? department.padLeft(3, '0') : department
+            try {
+                nutsCode = codeDeptToNuts.get(codeDept)
+            } catch (NumberFormatException e) {
+                logger.error("Invalid department code: {}", department)
+            }
+            def railSource = NoiseSource.HIGH_SPEED_TRAIN
+            if (source != "road") {
+                def lineTypes = pgSql.rows("""SELECT DISTINCT fl.typeligne
+                    FROM cbs_uge_input.n_ferroviaire_ligne fl
+                    INNER JOIN cbs_uge_output.ferroviaire_troncon_${input.projectionName} ft ON fl.uueid = ft.uueid
+                    WHERE ST_Intersects(ft.the_geom, '$extractionEnvelopeGeometryWKT'::geometry)""" as String).collect { it.typeligne as String }
+                if (lineTypes && lineTypes.every { it != "01" }) {
+                    railSource = NoiseSource.CONVENTIONAL_TRAIN
                 }
-                ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), cbsSource)
-                generateAndUploadDepartmentResults(input, pgConnection, h2Connection, department, nutsCode,
-                        source == "road" ? 'R' : 'F', logger)
+            }
+            ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), source == "road" ? NoiseSource.ROAD : railSource)
+
+                cutCbsByDepartmentPolygon(input, pgConnection, h2Connection)
+
+                ComputePerUUEID.generateBuildingsFacadeExpo(h2Connection)
+
+                def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
+                logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
+                ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer)
+
+                // Upload indicators
+                uploadIndicatorsTables(h2Connection, pgConnection, department, nutsCode, input.projectionName as String,  source == "road" ? 'R' : 'F')
+
+                // Upload CBS Table to remote PostGIS database
+                uploadCBS(h2Connection, pgConnection, department, input.projectionName as String,  source == "road" ? 'R' : 'F')
             }
         }
     }
-}
-
-static List<String> getRailLineTypes(Sql pgSql, Map input, String extractionEnvelopeGeometryWKT) {
-    return pgSql.rows("""SELECT DISTINCT fl.typeligne
-        FROM cbs_uge_input.n_ferroviaire_ligne fl
-        INNER JOIN cbs_uge_output.ferroviaire_troncon_${input.projectionName} ft ON fl.uueid = ft.uueid
-        WHERE ST_Intersects(ft.the_geom, '$extractionEnvelopeGeometryWKT'::geometry)""" as String)
-            .collect { it.typeligne as String }
-}
-
-static List<String> simulatePosSols(Map input, Connection pgConnection, DataSource h2DataSource, Map mainConfiguration,
-                                    String source, String railTypeligneCondition, List<String> posSols,
-                                    String extractionEnvelopeGeometryWKT, ProgressVisitor solProgress, Logger logger) {
-    new ArrayList<>(posSols).forEach { String posSol ->
-        logger.info("Compute for pos_sol = $posSol for $source sources")
-        boolean doCompute
-        try (Connection h2Connection = h2DataSource.getConnection()) {
-            if(source == "road") {
-                fetchRoads(input, pgConnection, h2Connection, posSol, extractionEnvelopeGeometryWKT)
-            } else {
-                fetchRails(input, pgConnection, h2Connection, posSol, extractionEnvelopeGeometryWKT, railTypeligneCondition)
-            }
-
-            if (input.containsKey("receiver_rays") && (input.receiver_rays as String).length() > 0) {
-                doCompute = true
-                ComputePerUUEID.generateDebugReceiver(h2Connection, input)
-            } else {
-                doCompute = ComputePerUUEID.GenerateReceiversFiltered(h2Connection, logger, posSol,
-                        mainConfiguration.confmaxsrcdist * 1.2d as Double,
-                        ComputePerUUEID.distanceFacadeBuildingsReceivers + 0.2)
-            }
-        }
-
-        if (doCompute) {
-            try (Connection h2Connection = h2DataSource.getConnection()) {
-                if(source == "road") {
-                    ComputePerUUEID.enrichDemWithRoads(input, h2Connection, pgConnection, new EmptyProgressVisitor(), posSol, "ST_Intersects(geom, '$extractionEnvelopeGeometryWKT'::geometry)")
-                } else {
-                    ComputePerUUEID.enrichDemWithRails(input, h2Connection, pgConnection, posSol, "ST_Intersects(the_geom, '$extractionEnvelopeGeometryWKT'::geometry)")
-                }
-            }
-            ComputePerUUEID.runSimulation(input, mainConfiguration, h2DataSource, posSol, solProgress)
-            ComputePerUUEID.mergeOutputRaysTable(h2DataSource, input, posSol)
-        } else {
-            logger.info("Skip pos_sol {}", posSol)
-            posSols.removeElement(posSol)
-            solProgress.endStep()
-        }
-    }
-    return posSols
-}
-
-static void saveTypeCIsoPhones(Connection h2Connection, String tableName) {
-    ComputePerUUEID.runSqlQuery(h2Connection, """
-        DROP TABLE IF EXISTS $tableName;
-        CREATE TABLE $tableName AS SELECT * FROM ISOPHONES WHERE cbstype = 'C';
-    """ as String)
-}
-
-static void renameReceiversLevelMerged(Connection h2Connection, String tableName) {
-    ComputePerUUEID.runSqlQuery(h2Connection, "ALTER TABLE RECEIVERS_LEVEL_MERGED RENAME TO $tableName" as String)
-}
-
-static void generateAndUploadDepartmentResults(Map input, Connection pgConnection, Connection h2Connection,
-                                               String department, String nutsCode, String typeSource, Logger logger) {
-    def pgSql = new Sql(pgConnection)
-    cutCbsByDepartmentPolygon(input, pgConnection, h2Connection)
-
-    ComputePerUUEID.generateBuildingsFacadeExpo(h2Connection)
-
-    def codeDept = department.length() < 3 ? department.padLeft(3, '0') : department
-    def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
-    logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
-    ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer)
-
-    uploadIndicatorsTables(h2Connection, pgConnection, department, nutsCode, input.projectionName as String, typeSource)
-    uploadCBS(h2Connection, pgConnection, department, input.projectionName as String, typeSource)
 }
 
 /**
