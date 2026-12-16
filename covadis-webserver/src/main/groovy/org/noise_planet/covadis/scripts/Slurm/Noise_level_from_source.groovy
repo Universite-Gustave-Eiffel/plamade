@@ -339,7 +339,6 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
                 sbatchScriptHeader: res.sbatch_script_header)
     }
     exportDir = exportDatabase(dataSource, inputs)
-    exportDir.deleteOnExit()
 
     logger.info("Connecting to slurm server {}@{}:{} with ssh key authentication", slurmConfig.user, slurmConfig.host, slurmConfig.port)
     try(SlurmSession slurmSession = new SlurmSession(slurmConfig, logger)) {
@@ -350,6 +349,8 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
 
         slurmConfig.serverWorkspaceFolder = createRemoteWorkspace(slurmSession, jobIdentifier)
 
+        Map<String, Long> bytesReadInFiles = new HashMap<>()
+        Path temporaryDataDir = null
         try {
             logger.info("Export database..")
             uploadFile(scpClient, new File(exportDir, "h2database.sql.gz"), slurmConfig.serverWorkspaceFolder + "/h2database.sql.gz")
@@ -380,8 +381,6 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
             logger.info("Slurm job submitted with id {}", slurmConfig.jobId)
             // Wait some time before fetching logs
             Thread.sleep(1000)
-            // Capture logs of all the tasks
-            Map<String, Long> bytesReadInFiles = new HashMap<>()
 
             ProgressVisitor tasksProgress = progress.subProcess(slurmConfig.maxTasksPerJobs)
             Map<Integer, SlurmJobStatus> jobStatusMap = new HashMap<>()
@@ -411,7 +410,7 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
             for (FileAttributes file : files) {
                 remoteFiles.add(new File(slurmConfig.serverWorkspaceFolder, file.fileName).getPath())
             }
-            def temporaryDataDir = Files.createTempDirectory(getDateString())
+            temporaryDataDir = Files.createTempDirectory(getDateString())
             logger.info("Download remote sql files..")
             downloadFiles(scpClient, remoteFiles.toArray(new String[0]), temporaryDataDir, progress)
             // merge sql files
@@ -430,11 +429,18 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
                 connection.createStatement().execute("ALTER TABLE ${NoiseMapDatabaseParameters.DEFAULT_RECEIVERS_LEVEL_TABLE_NAME} ADD PRIMARY KEY(IDRECEIVER, PERIOD);")
             }
         } finally {
+            try {
+                SlurmUtilities.logSlurmJobs(slurmSession, slurmConfig.serverWorkspaceFolder, bytesReadInFiles)
+            } catch (Exception e) {
+                logger.warn("Unable to read remote log files", e)
+            }
             // remove remote slurm working folder
             // some safe conditions before running this command
             if(slurmConfig.serverWorkspaceFolder && slurmConfig.serverWorkspaceFolder.trim().length() > 4) {
                 slurmSession.runCommand(String.format("rm -rfv %s", slurmConfig.serverWorkspaceFolder), true)
             }
+            exportDir.deleteDir()
+            temporaryDataDir?.toFile()?.deleteDir()
         }
         return ["result": NoiseMapDatabaseParameters.DEFAULT_RECEIVERS_LEVEL_TABLE_NAME]
     }
