@@ -355,13 +355,14 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
             def nutsCode = codeDeptToNuts.get(codeDept)
             logger.info("Processing CBS codeDept: $codeDept, nutsCode: $nutsCode")
 
-            generateCBS(h2Connection, stepsProgress, fetchSourceType(pgConnection, uueid))
+            NoiseSource noiseSource = fetchSourceType(pgConnection, uueid)
+            generateCBS(h2Connection, stepsProgress, noiseSource)
 
             generateBuildingsFacadeExpo(h2Connection)
 
             def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
             logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
-            generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer)
+            generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer, noiseSource)
 
             // Upload CBS Table to remote PostGIS database
             uploadCBS(h2Connection, pgConnection, uueid, nutsCode, input.projectionName as String)
@@ -636,9 +637,10 @@ CREATE TABLE ROAD_NOISE_LEVEL_RANGES(cbstype varchar, period varchar, noiselevel
  * @param cpiPerPersonPerYear Incidence proportion of ischemic heart disease per person per year
  * @param population Population count
  */
-static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, double cpiPerPersonPerYear, int population) {
+static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, double cpiPerPersonPerYear, int population,
+                                                     NoiseSource source = NoiseSource.ROAD) {
     // First compute statistics using 1dB step
-    generateExposureStatisticsByStep(h2Connection, 1.0, cpiPerPersonPerYear, population)
+    generateExposureStatisticsByStep(h2Connection, 1.0, cpiPerPersonPerYear, population, source)
 
     // Create the expected ranges (5dB step) for the original EXPO
 
@@ -695,7 +697,8 @@ static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, dou
  * @param population Population
  * @return
  */
-static def generateExposureStatisticsByStep(Connection h2Connection, double step, double cpiPerPersonPerYear, int population) {
+static def generateExposureStatisticsByStep(Connection h2Connection, double step, double cpiPerPersonPerYear, int population,
+                                            NoiseSource source = NoiseSource.ROAD) {
 
     def rangeSql = generateNoiseRangesSql(
             35.0,
@@ -789,7 +792,7 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
                indicetype = 'LN' AND FE.LN >= noiselevel_start AND FE.LN < noiselevel_end), 0);
         """)
 
-    generateHealthStatistics(h2Connection, cpiPerPersonPerYear, population)
+    generateHealthStatistics(h2Connection, cpiPerPersonPerYear, population, source)
 }
 
 /**
@@ -799,25 +802,34 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
  * @param population
  * @return
  */
-static def generateHealthStatistics(Connection h2Connection, double cpiPerPersonPerYear, int population) {
-
+static def generateHealthStatistics(Connection h2Connection, double cpiPerPersonPerYear, int population,
+                                    NoiseSource source = NoiseSource.ROAD) {
+    boolean isRoad = source == NoiseSource.ROAD
+    String haFormula = isRoad ?
+            "78.9270 - 3.1162 * noiselevel_mid + 0.0342 * noiselevel_mid * noiselevel_mid" :
+            "38.1596 - 2.05538 * noiselevel_mid + 0.0285 * noiselevel_mid * noiselevel_mid"
+    String hsdFormula = isRoad ?
+            "19.4312 - 0.9336 * noiselevel_mid + 0.0126 * noiselevel_mid * noiselevel_mid" :
+            "67.5406 - 3.1852 * noiselevel_mid + 0.0391 * noiselevel_mid * noiselevel_mid"
+    String cpiExpression = isRoad ? """
+            (
+                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) * $population)
+                /
+                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) + $population)
+            ) * CAST(${cpiPerPersonPerYear} AS DOUBLE)""" : "CAST(NULL AS DOUBLE)"
 
     runSqlQuery(h2Connection, """
         -- Compute RR
         UPDATE EXPOSURE_RANGES EXPO SET RR = CASE WHEN noiselevel_mid >= 53 THEN EXP((LN(1.08)/10)*(noiselevel_mid - 53)) ELSE 1 END WHERE indicetype = 'LD';
-        -- Compute HA
-        UPDATE EXPOSURE_RANGES EXPO SET HA = people * (78.9270 - 3.1162 * noiselevel_mid + 0.0342 * noiselevel_mid * noiselevel_mid) / 100.0 WHERE indicetype = 'LD';
-        UPDATE EXPOSURE_RANGES EXPO SET HSD = people * (19.4312 - 0.9336 * noiselevel_mid + 0.0126 * noiselevel_mid * noiselevel_mid) / 100.0 WHERE indicetype = 'LN';
+        -- Compute HA and HSD
+        UPDATE EXPOSURE_RANGES EXPO SET HA = people * ($haFormula) / 100.0 WHERE indicetype = 'LD';
+        UPDATE EXPOSURE_RANGES EXPO SET HSD = people * ($hsdFormula) / 100.0 WHERE indicetype = 'LN';
         -- Create global indicators
         DROP TABLE IF EXISTS EXPO_GLOBAL;
         CREATE TABLE EXPO_GLOBAL(cpi double precision, ha double precision, hsd double precision, total_pop double precision);
         INSERT INTO EXPO_GLOBAL(cpi, ha, hsd, total_pop)
         SELECT 
-            (
-                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) * $population)
-                / 
-                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) + $population)
-            ) * CAST(${cpiPerPersonPerYear} AS DOUBLE) AS cpi,        
+            $cpiExpression AS cpi,
             SUM(CAST(CASE WHEN indicetype = 'LD' THEN HA ELSE 0 END AS DOUBLE)) AS ha,
             SUM(CAST(CASE WHEN indicetype = 'LN' THEN HSD ELSE 0 END AS DOUBLE)) AS hsd,
             $population AS total_pop

@@ -108,6 +108,12 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
     if (uueidList.any { !(it ==~ /^[A-Za-z0-9_]+$/) }) {
         throw new IllegalArgumentException("Invalid UUEID in the list")
     }
+    boolean hasRoad = uueidList.any { ComputePerUUEID.isRoadUUEID(it) }
+    boolean hasRail = uueidList.any { it.toLowerCase().startsWith("rl") }
+    if (hasRoad && hasRail) {
+        throw new IllegalArgumentException("Cannot aggregate road and rail UUEIDs together")
+    }
+    boolean railSource = hasRail
 
     String batchName = (input.batch_name ?: "uueid_aggregation").toString().trim()
     if (batchName.isEmpty()) {
@@ -201,6 +207,13 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             WHERE bs.erps_nature IS NOT NULL;
             CREATE INDEX ON uueid_building_erps(idbat);
         """.toString(), progress)
+
+        String haFormula = railSource ?
+                "38.1596 - 2.05538 * er.noiselevel_mid + 0.0285 * er.noiselevel_mid * er.noiselevel_mid" :
+                "78.9270 - 3.1162 * er.noiselevel_mid + 0.0342 * er.noiselevel_mid * er.noiselevel_mid"
+        String hsdFormula = railSource ?
+                "67.5406 - 3.1852 * er.noiselevel_mid + 0.0391 * er.noiselevel_mid * er.noiselevel_mid" :
+                "19.4312 - 0.9336 * er.noiselevel_mid + 0.0126 * er.noiselevel_mid * er.noiselevel_mid"
 
         // 1 dB exposure ranges, as used by the Java health indicators.
         runSql(pgConnection, """
@@ -421,12 +434,10 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                    er.hospitals,
                    er.schools,
                    CASE WHEN er.indicetype = 'LD'
-                        THEN er.people * (78.9270 - 3.1162 * er.noiselevel_mid
-                                        + 0.0342 * er.noiselevel_mid * er.noiselevel_mid) / 100.0
+                        THEN er.people * (${haFormula}) / 100.0
                         ELSE 0.0 END AS ha,
                    CASE WHEN er.indicetype = 'LN'
-                        THEN er.people * (19.4312 - 0.9336 * er.noiselevel_mid
-                                        + 0.0126 * er.noiselevel_mid * er.noiselevel_mid) / 100.0
+                        THEN er.people * (${hsdFormula}) / 100.0
                         ELSE 0.0 END AS hsd
             FROM exposure_ranges er;
         """.toString(), progress)
