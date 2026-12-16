@@ -302,6 +302,33 @@ public class PostGISUtilities {
      */
     public static void copyResultSetToDatabase(Connection resultSetConnection, ResultSet resultSet, Connection targetConnection,
                                                String targetTableName, boolean dropTargetTable, int batchSize) throws SQLException {
+        boolean restoreAutoCommit = targetConnection.getAutoCommit();
+        if (restoreAutoCommit) {
+            targetConnection.setAutoCommit(false);
+        }
+        try {
+            copyResultSetToDatabaseInternal(resultSetConnection, resultSet, targetConnection, targetTableName, dropTargetTable, batchSize);
+            if (restoreAutoCommit) {
+                targetConnection.commit();
+            }
+        } catch (SQLException e) {
+            if (restoreAutoCommit) {
+                try {
+                    targetConnection.rollback();
+                } catch (SQLException ignored) {
+                    // Keep the original exception
+                }
+            }
+            throw e;
+        } finally {
+            if (restoreAutoCommit) {
+                targetConnection.setAutoCommit(true);
+            }
+        }
+    }
+
+    private static void copyResultSetToDatabaseInternal(Connection resultSetConnection, ResultSet resultSet, Connection targetConnection,
+                                                        String targetTableName, boolean dropTargetTable, int batchSize) throws SQLException {
         // Collect ResultSet metadata
         DBTypes targetDbType = DBUtils.getDBType(targetConnection);
         List<ColumnInfo> columnInfos = getColumnInfos(resultSetConnection, resultSet, targetDbType);

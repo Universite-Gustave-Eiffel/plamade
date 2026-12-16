@@ -176,21 +176,27 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         }
 
         def tempDirectory = File.createTempDir()
-        uueids.each {
-            // Create a local H2 database for this task
-            DataSource h2DataSource = DatabaseManagement.createH2DataSource(tempDirectory.getAbsolutePath() ,
-                    "h2_${it}", "sa", "sa", "", true)
-            logger.info("Create database for UUEID: $it in directory: $tempDirectory")
-            copyConfigurationTables(h2DataSource, connection)
-            computeForUUEID(it, h2DataSource, pgConnection, stepsProgress, input, mainConfiguration, codeDeptToNuts)
+        try {
+            uueids.each {
+                // Create a local H2 database for this task
+                DataSource h2DataSource = DatabaseManagement.createH2DataSource(tempDirectory.getAbsolutePath() ,
+                        "h2_${it}", "sa", "sa", "", true)
+                try {
+                    logger.info("Create database for UUEID: $it in directory: $tempDirectory")
+                    copyConfigurationTables(h2DataSource, connection)
+                    computeForUUEID(it, h2DataSource, pgConnection, stepsProgress, input, mainConfiguration, codeDeptToNuts)
 
-            copyRaysTableToMainConnection(h2DataSource, input, connection)
-
-            // Delete the database file
-            if(h2DataSource instanceof Closeable) {
-                ((Closeable) h2DataSource).close()
+                    copyRaysTableToMainConnection(h2DataSource, input, connection)
+                } finally {
+                    // Delete the database file
+                    if(h2DataSource instanceof Closeable) {
+                        ((Closeable) h2DataSource).close()
+                    }
+                    new File(tempDirectory, "h2_${it}.mv.db").delete()
+                }
             }
-            new File(tempDirectory, "h2_${it}.mv.db").delete()
+        } finally {
+            tempDirectory.deleteDir()
         }
 
         // Return results

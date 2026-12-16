@@ -86,19 +86,22 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         // Create a local H2 database for this task
         DataSource h2DataSource = DatabaseManagement.createH2DataSource(tempDirectory.getAbsolutePath() ,
                 "h2_dem_$uueid", "sa", "sa", "", true)
-        logger.info("Create database for UUEID: $uueid in directory: $tempDirectory")
-        ProgressVisitor stepsProgress = progress.subProcess(3) // long running sub tasks
+        try {
+            logger.info("Create database for UUEID: $uueid in directory: $tempDirectory")
+            ProgressVisitor stepsProgress = progress.subProcess(3) // long running sub tasks
 
-        int contourCount = computeForUUEID(uueid, h2DataSource, pgConnection, stepsProgress, input, mainConfiguration)
+            int contourCount = computeForUUEID(uueid, h2DataSource, pgConnection, stepsProgress, input, mainConfiguration)
 
-        // Delete the database file
-        if(h2DataSource instanceof Closeable) {
-            ((Closeable) h2DataSource).close()
+            // Return results
+            return [result: "Computed $contourCount contour lines for $uueid in cbs_uge_output.dem_$projectionName"]
+        } finally {
+            // Delete the database file
+            if(h2DataSource instanceof Closeable) {
+                ((Closeable) h2DataSource).close()
+            }
+            new File(tempDirectory, "h2_dem_${uueid}.mv.db").delete()
+            tempDirectory.deleteDir()
         }
-        new File(tempDirectory, "h2_dem_${uueid}.mv.db").delete()
-
-        // Return results
-        return [result: "Computed $contourCount contour lines for $uueid in cbs_uge_output.dem_$projectionName"]
     }
 
 
