@@ -349,17 +349,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
             } catch (NumberFormatException e) {
                 logger.error("Invalid department code: {}", department)
             }
-            def railSource = NoiseSource.HIGH_SPEED_TRAIN
-            if (source != "road") {
-                def lineTypes = pgSql.rows("""SELECT DISTINCT fl.typeligne
-                    FROM cbs_uge_input.n_ferroviaire_ligne fl
-                    INNER JOIN cbs_uge_output.ferroviaire_troncon_${input.projectionName} ft ON fl.uueid = ft.uueid
-                    WHERE ST_Intersects(ft.the_geom, '$extractionEnvelopeGeometryWKT'::geometry)""" as String).collect { it.typeligne as String }
-                if (lineTypes && lineTypes.every { it != "01" }) {
-                    railSource = NoiseSource.CONVENTIONAL_TRAIN
-                }
-            }
-            ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), source == "road" ? NoiseSource.ROAD : railSource)
+                ComputePerUUEID.generateCBS(h2Connection, new EmptyProgressVisitor(), source == "road" ? NoiseSource.ROAD : NoiseSource.HIGH_SPEED_TRAIN)
 
                 cutCbsByDepartmentPolygon(input, pgConnection, h2Connection)
 
@@ -509,8 +499,9 @@ static def uploadCBS(Connection h2Connection, Connection pgConnection, String de
     twkbWriter.setEncodeZ(true)
     twkbWriter.setXYPrecision(2)
     twkbWriter.setZPrecision(2)
+    // Upload only CBS type A, because producing type C would require to split noise sources by train "typeligne"
     pgSql.withBatch(batchSize, insertSql) {
-        h2Sql.eachRow("SELECT the_geom, cbstype, typesource, PERIOD, noiselevel FROM ISOPHONES" as String) { row ->
+        h2Sql.eachRow("SELECT the_geom, cbstype, typesource, PERIOD, noiselevel FROM ISOPHONES where cbstype = 'A' OR typesource = 'R'" as String) { row ->
             // Insert into PostGIS table
             it.addBatch(
                     department+ '_' + row.getString("noiselevel")+"_"+row.getString("typesource"),
