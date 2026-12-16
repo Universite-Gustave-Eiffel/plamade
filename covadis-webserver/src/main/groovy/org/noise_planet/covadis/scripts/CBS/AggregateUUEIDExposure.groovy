@@ -175,17 +175,12 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             SELECT b.idbat,
                    COALESCE(MAX(pop.pop_bat), 0)::double precision AS pop,
                    COALESCE(MAX(b.nb_logts_c), 0)::integer          AS nb_logts_c,
-                   MAX(bs.erps_nature)                              AS erps_nature,
                    COALESCE(MAX(dep.insee_dep), 'UNKNOWN')          AS insee_dep
             FROM cbs_uge_input.c_batiment_s_${projectionName} b
             JOIN (SELECT DISTINCT idbat FROM uueid_filtered) si
               ON si.idbat = b.idbat
             LEFT JOIN cbs_uge_input.c_population_${projectionName} pop
                    ON pop.idbat = b.idbat
-            LEFT JOIN cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s
-                   ON s.idbat = b.idbat
-            LEFT JOIN cbs_uge_input.c_batimentsensible_${projectionName} bs
-                   ON bs.iderps = s.iderps
             LEFT JOIN LATERAL (
                 SELECT d.insee_dep
                 FROM cbs_uge_input.nm_departement_${projectionCode} d
@@ -195,6 +190,16 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             ) dep ON true
             GROUP BY b.idbat;
             CREATE INDEX ON uueid_building_attrs(idbat);
+            DROP TABLE IF EXISTS uueid_building_erps;
+            CREATE TEMP TABLE uueid_building_erps AS
+            SELECT DISTINCT s.idbat, bs.erps_nature
+            FROM (SELECT DISTINCT idbat FROM uueid_filtered) si
+            JOIN cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s
+              ON s.idbat = si.idbat
+            JOIN cbs_uge_input.c_batimentsensible_${projectionName} bs
+              ON bs.iderps = s.iderps
+            WHERE bs.erps_nature IS NOT NULL;
+            CREATE INDEX ON uueid_building_erps(idbat);
         """.toString(), progress)
 
         // 1 dB exposure ranges, as used by the Java health indicators.
@@ -298,6 +303,13 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             dept_list AS (
                 SELECT DISTINCT insee_dep FROM uueid_building_attrs
             ),
+            building_flags AS (
+                SELECT ba.*,
+                       EXISTS (SELECT 1 FROM uueid_building_erps e WHERE e.idbat = ba.idbat) AS has_erps,
+                       EXISTS (SELECT 1 FROM uueid_building_erps e WHERE e.idbat = ba.idbat AND e.erps_nature = 'santé et social') AS is_hospital,
+                       EXISTS (SELECT 1 FROM uueid_building_erps e WHERE e.idbat = ba.idbat AND e.erps_nature = 'Enseignement') AS is_school
+                FROM uueid_building_attrs ba
+            ),
             ranges_dept AS (
                 SELECT d.insee_dep,
                        r.indicetype,
@@ -311,16 +323,16 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 SELECT 'LD'::text AS indicetype,
                        ba.insee_dep,
                        rg.noiselevel_start,
-                       SUM(CASE WHEN ba.erps_nature IS NULL THEN ba.pop ELSE 0.0 END) AS people,
-                       COUNT(*) FILTER (WHERE ba.pop > 0)                         AS dwellings,
-                       COUNT(*) FILTER (WHERE ba.erps_nature = 'santé et social')  AS hospitals,
-                       COUNT(*) FILTER (WHERE ba.erps_nature = 'Enseignement')     AS schools
+                       SUM(CASE WHEN NOT ba.has_erps THEN ba.pop ELSE 0.0 END) AS people,
+                       COUNT(*) FILTER (WHERE ba.pop > 0)                      AS dwellings,
+                       COUNT(*) FILTER (WHERE ba.is_hospital)                   AS hospitals,
+                       COUNT(*) FILTER (WHERE ba.is_school)                     AS schools
                 FROM building_stats bs
-                JOIN uueid_building_attrs ba ON ba.idbat = bs.idbat
+                JOIN building_flags ba ON ba.idbat = bs.idbat
                 JOIN ranges rg ON rg.indicetype = 'LD'
                               AND bs.max_lden >= rg.noiselevel_start
                               AND bs.max_lden <  rg.noiselevel_end
-                WHERE ba.erps_nature IS NOT NULL OR ba.nb_logts_c = 1
+                WHERE ba.has_erps OR ba.nb_logts_c = 1
                 GROUP BY ba.insee_dep, rg.noiselevel_start
 
                 UNION ALL
@@ -328,16 +340,16 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 SELECT 'LN',
                        ba.insee_dep,
                        rg.noiselevel_start,
-                       SUM(CASE WHEN ba.erps_nature IS NULL THEN ba.pop ELSE 0.0 END),
+                       SUM(CASE WHEN NOT ba.has_erps THEN ba.pop ELSE 0.0 END),
                        COUNT(*) FILTER (WHERE ba.pop > 0),
-                       COUNT(*) FILTER (WHERE ba.erps_nature = 'santé et social'),
-                       COUNT(*) FILTER (WHERE ba.erps_nature = 'Enseignement')
+                       COUNT(*) FILTER (WHERE ba.is_hospital),
+                       COUNT(*) FILTER (WHERE ba.is_school)
                 FROM building_stats bs
-                JOIN uueid_building_attrs ba ON ba.idbat = bs.idbat
+                JOIN building_flags ba ON ba.idbat = bs.idbat
                 JOIN ranges rg ON rg.indicetype = 'LN'
                               AND bs.max_ln >= rg.noiselevel_start
                               AND bs.max_ln <  rg.noiselevel_end
-                WHERE ba.erps_nature IS NOT NULL OR ba.nb_logts_c = 1
+                WHERE ba.has_erps OR ba.nb_logts_c = 1
                 GROUP BY ba.insee_dep, rg.noiselevel_start
             ),
             collective_ld AS (
