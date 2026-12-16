@@ -54,6 +54,9 @@ public static final String RailwayVehicles = "/org/noise_planet/covadis/scripts/
 def exec(Connection connection, Map input, ProgressVisitor progress) {
 
         Logger logger = LoggerFactory.getLogger(this.class)
+        if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(input.projectionName as String)) {
+            throw new IllegalArgumentException("Invalid projectionName: ${input.projectionName}")
+        }
 
         // Fetch PostGIS connection settings from the configuration table
         Sql h2sql = new Sql(connection)
@@ -141,7 +144,7 @@ static convertTrafficToNoiseSources(Connection connection) {
                         '' as bridge,
                         pos_sol LIKE '-%' as istunnel,
                         VITESSE as comspd,
-                        (CASE WHEN ligne.typeligne = '01' THEN 'SNCF' ELSE 'SNCF_LGV' END) as PLATFORM,
+                        (CASE WHEN ligne.typeligne = '01' THEN 'SNCF_LGV' ELSE 'SNCF' END) as PLATFORM,
                         ligne.uueid,
                         t.pos_sol,
                         t.largempris as RAILWIDTH
