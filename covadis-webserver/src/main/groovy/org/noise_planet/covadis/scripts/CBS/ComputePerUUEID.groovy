@@ -931,12 +931,7 @@ static def generateIsoCaseStatement(String period, String isoClass) {
     List<Double> levels = isoClass.split(',').collect { it.toDouble() }
     String prefix = (period == 'LD') ? 'Lden' : 'Lnight'
 
-    // If only one range exists (e.g., 68.0, 200.0), return the label directly
-    if (levels.size() == 2) {
-        return "'${prefix}GreaterThan${levels[0].toInteger()}'"
-    }
-
-    // Otherwise, generate the full CASE statement
+    // Generate the full CASE statement
     StringBuilder sb = new StringBuilder("(CASE ")
     for (int i = 0; i < levels.size() - 1; i++) {
         double start = levels[i]
@@ -977,17 +972,17 @@ static def generateCBS(Connection h2Connection, ProgressVisitor progress, NoiseS
 
     if(source == NoiseSource.ROAD || source == NoiseSource.HIGH_SPEED_TRAIN) {
         // CBS C - Day/Evening/Night
-        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_DEN_MERGED", "68.0,200.0", "LD", "C", "ISOLVL = 1", source == NoiseSource.ROAD)
+        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_DEN_MERGED", "68.0,200.0", "LD", "C", "ISOLVL > 0", source == NoiseSource.ROAD)
 
         // CBS C - Night
-        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_NIGHT_MERGED", "62.0,200.0", "LN", "C", "ISOLVL = 1", source == NoiseSource.ROAD)
+        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_NIGHT_MERGED", "62.0,200.0", "LN", "C", "ISOLVL > 0", source == NoiseSource.ROAD)
     } else {
         // Conventional train
         // CBS C - Day/Evening/Night
-        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_DEN_MERGED", "73.0,200.0", "LD", "C", "ISOLVL = 1", false)
+        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_DEN_MERGED", "73.0,200.0", "LD", "C", "ISOLVL > 0", false)
 
         // CBS C - Night
-        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_NIGHT_MERGED", "65.0,200.0", "LN", "C", "ISOLVL = 1", false)
+        processIsoContouring(h2Connection, stepsProgress, "RECEIVERS_LEVEL_NIGHT_MERGED", "65.0,200.0", "LN", "C", "ISOLVL > 0", false)
     }
 }
 
@@ -1144,6 +1139,26 @@ static void mergeReceiversLevels(List<String> posSols, Connection h2Connection) 
 
     runSqlQuery(h2Connection, mergeLevelsQuery)
 
+}
+
+/**
+ * Merge two receivers level tables into RECEIVERS_LEVEL_MERGED with an energetic sum.
+ */
+static void mergeReceiversLevelTables(Connection h2Connection, String tableA, String tableB) {
+    GeometryMetaData metaData =
+            GeometryTableUtilities.getMetaData(h2Connection, tableA, "THE_GEOM")
+    runSqlQuery(h2Connection, """
+        DROP TABLE IF EXISTS RECEIVERS_LEVEL_MERGED;
+        CREATE TABLE RECEIVERS_LEVEL_MERGED(THE_GEOM ${metaData.getSQL()}, IDRECEIVER INTEGER, PERIOD VARCHAR, LAEQ NUMERIC(5, 2) NOT NULL);
+        INSERT INTO RECEIVERS_LEVEL_MERGED SELECT THE_GEOM, IDRECEIVER, PERIOD, LAEQ FROM $tableA;
+        UPDATE RECEIVERS_LEVEL_MERGED RL
+        SET LAEQ = 10*log10(power(10,RL.LAEQ/10) + power(10, COALESCE((SELECT B.LAEQ FROM $tableB B WHERE B.IDRECEIVER = RL.IDRECEIVER AND B.PERIOD = RL.PERIOD), -999.0)/10))
+        WHERE EXISTS (SELECT 1 FROM $tableB B WHERE B.IDRECEIVER = RL.IDRECEIVER AND B.PERIOD = RL.PERIOD);
+        INSERT INTO RECEIVERS_LEVEL_MERGED SELECT THE_GEOM, IDRECEIVER, PERIOD, LAEQ FROM $tableB B
+        WHERE NOT EXISTS (SELECT 1 FROM RECEIVERS_LEVEL_MERGED RL WHERE RL.IDRECEIVER = B.IDRECEIVER AND RL.PERIOD = B.PERIOD);
+        CREATE INDEX ON RECEIVERS_LEVEL_MERGED(IDRECEIVER, PERIOD);
+    """
+            as String)
 }
 
 /**
