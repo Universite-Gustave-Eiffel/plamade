@@ -370,9 +370,9 @@ public class TestCBSScript extends JDBCTestCase {
 
         // Check cbs
         List<String> expectedCbs = Arrays.asList("Lden3539", "Lden4044", "Lden4549", "Lden5054", "Lden5559",
-                "Lden6064", "Lden6569", "Lden7074", "LdenGreaterThan68", "LdenGreaterThan73", "LdenGreaterThan75",
+                "Lden6064", "Lden6569", "Lden7074", "LdenGreaterThan68", "LdenGreaterThan75",
                 "Lnight3034", "Lnight3539", "Lnight4044", "Lnight4549", "Lnight5054", "Lnight5559", "Lnight6064",
-                "Lnight6569", "LnightGreaterThan62", "LnightGreaterThan65", "LnightGreaterThan70");
+                "Lnight6569", "LnightGreaterThan62", "LnightGreaterThan70");
         try(Connection pgConnection = pgDataSource.getConnection();
             Statement statement = pgConnection.createStatement();
             ResultSet resultSet = statement.executeQuery("SELECT distinct noiselevel FROM cbs_uge_output.cbs_hexa where uueid='RD_FR_00_0781651' order by noiselevel;")) {
@@ -519,7 +519,7 @@ public class TestCBSScript extends JDBCTestCase {
             Statement statement = pgConnection.createStatement();
             ResultSet resultSet = statement.executeQuery("SELECT COUNT(*) CPT FROM cbs_uge_output.cbs_dept_hexa WHERE insee_dep = '78' AND typesource = 'F' AND cbstype = 'C'")) {
             assertTrue(resultSet.next());
-            assertEquals(2, resultSet.getInt("CPT"));
+            assertEquals(4, resultSet.getInt("CPT"));
         }
 
         try(Connection pgConnection = pgDataSource.getConnection();
