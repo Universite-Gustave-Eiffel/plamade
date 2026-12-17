@@ -114,36 +114,6 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
     }
 
     @Test
-    public void testErpExcludedFromResidentialExposureAndCountedByIderps() throws SQLException {
-        try (Statement stmt = connection.createStatement()) {
-            stmt.execute("CREATE TABLE FACADE_EXPO(THE_GEOM GEOMETRY(POINTZ,2154), IDBAT VARCHAR, PKBAT INTEGER, UUEID VARCHAR, LDEN DOUBLE, LN DOUBLE)");
-            stmt.execute("CREATE TABLE BUILDINGS(PK INTEGER PRIMARY KEY, IDBAT VARCHAR, ERPS_NATURE VARCHAR, IDERPS VARCHAR, POP DOUBLE, NB_LOGTS_C INTEGER)");
-            stmt.execute("INSERT INTO BUILDINGS VALUES (1, 'RES1', NULL, NULL, 100, 2)");
-            stmt.execute("INSERT INTO BUILDINGS VALUES (2, 'ERP_H1A', 'santé et social', 'H1', 50, 2)");
-            stmt.execute("INSERT INTO BUILDINGS VALUES (3, 'ERP_H1B', 'santé et social', 'H1', 20, 1)");
-            stmt.execute("INSERT INTO BUILDINGS VALUES (4, 'ERP_S1', 'Enseignement', 'S1', 30, 1)");
-            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(0, 0, 4), 2154), 'RES1', 1, 'U1', 60, 60)");
-            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(1, 0, 4), 2154), 'RES1', 1, 'U1', 50, 50)");
-            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(2, 0, 4), 2154), 'ERP_H1A', 2, 'U1', 60, 60)");
-            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(3, 0, 4), 2154), 'ERP_H1B', 3, 'U1', 60, 60)");
-            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(4, 0, 4), 2154), 'ERP_S1', 4, 'U1', 60, 60)");
-        }
-
-        ComputePerUUEID.generateExposureStatisticsByStep(connection, 1.0, 0.001377, 1000);
-
-        for (String indicetype : new String[]{"LD", "LN"}) {
-            try (Statement stmt = connection.createStatement();
-                 ResultSet rs = stmt.executeQuery("SELECT people, dwellings, hospitals, schools FROM EXPOSURE_RANGES WHERE indicetype = '" + indicetype + "' AND noiselevel_start = 60")) {
-                assertTrue(rs.next());
-                assertEquals(100.0, rs.getDouble("people"), 0.01);
-                assertEquals(2.0, rs.getDouble("dwellings"), 0.01);
-                assertEquals(1, rs.getInt("hospitals"));
-                assertEquals(1, rs.getInt("schools"));
-            }
-        }
-    }
-
-    @Test
     public void testGenerateBuildingsFacadeExpoUsesOriginalDelaunayOffset() throws SQLException {
         try (Statement stmt = connection.createStatement()) {
             stmt.execute("CREATE TABLE RECEIVERS_DELAUNAY(PK INTEGER PRIMARY KEY, THE_GEOM GEOMETRY(POINTZ,2154))");
@@ -192,5 +162,35 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
         assertEquals("BAT2", idbatByReceiver.get(12));
         assertEquals("BAT3", idbatByReceiver.get(13));
     }
-}
 
+@Test
+    public void testErpExcludedFromResidentialExposureAndCountedByIderps() throws SQLException {
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute("CREATE TABLE FACADE_EXPO(THE_GEOM GEOMETRY(POINTZ,2154), IDBAT VARCHAR, PKBAT INTEGER, UUEID VARCHAR, LDEN DOUBLE, LN DOUBLE)");
+            stmt.execute("CREATE TABLE BUILDINGS(PK INTEGER PRIMARY KEY, IDBAT VARCHAR, ERPS_NATURE VARCHAR, IDERPS VARCHAR, POP DOUBLE, NB_LOGTS_C INTEGER)");
+            stmt.execute("INSERT INTO BUILDINGS VALUES (1, 'RES1', NULL, NULL, 100, 2)");
+            stmt.execute("INSERT INTO BUILDINGS VALUES (2, 'ERP_H1A', 'santé et social', 'H1', 50, 2)");
+            stmt.execute("INSERT INTO BUILDINGS VALUES (3, 'ERP_H1B', 'santé et social', 'H1', 20, 1)");
+            stmt.execute("INSERT INTO BUILDINGS VALUES (4, 'ERP_S1', 'Enseignement', 'S1', 30, 1)");
+            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(0, 0, 4), 2154), 'RES1', 1, 'U1', 60, 60)");
+            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(1, 0, 4), 2154), 'RES1', 1, 'U1', 50, 50)");
+            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(2, 0, 4), 2154), 'ERP_H1A', 2, 'U1', 60, 60)");
+            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(3, 0, 4), 2154), 'ERP_H1B', 3, 'U1', 60, 60)");
+            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(4, 0, 4), 2154), 'ERP_S1', 4, 'U1', 60, 60)");
+        }
+
+        ComputePerUUEID.generateExposureStatisticsByStep(connection, 1.0, 0.001377, 1000);
+
+        for (String indicetype : new String[]{"LD", "LN"}) {
+            try (Statement stmt = connection.createStatement();
+                 ResultSet rs = stmt.executeQuery("SELECT people, dwellings, hospitals, schools FROM EXPOSURE_RANGES WHERE indicetype = '" + indicetype + "' AND noiselevel_start = 60")) {
+                assertTrue(rs.next());
+                assertEquals(100.0, rs.getDouble("people"), 0.01);
+                assertEquals(2.0, rs.getDouble("dwellings"), 0.01);
+                assertEquals(1, rs.getInt("hospitals"));
+                assertEquals(1, rs.getInt("schools"));
+            }
+        }
+    }
+
+}
