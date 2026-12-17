@@ -82,6 +82,15 @@ private static String qualifyTable(Object tableInput, String schema) {
     return table.contains('.') ? table : "${schema}.${table}".toString()
 }
 
+/**
+ * Aggregate facade exposure for a list of UUEID into per-class and global tables.
+ *
+ * @param connection PostGIS connection
+ * @param input script inputs ({@code projectionName}, {@code uueids},
+ *              output table and batch names)
+ * @param progress progress visitor
+ * @return map with a {@code result} summary string
+ */
 def exec(Connection connection, Map input, ProgressVisitor progress) {
     Logger logger = LoggerFactory.getLogger(this.class)
     Sql h2sql = new Sql(connection)
@@ -485,10 +494,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             DROP TABLE IF EXISTS uueid_global_agg;
             CREATE TEMP TABLE uueid_global_agg AS
             SELECT SUM(ha)  AS ha,
-                   SUM(hsd) AS hsd,
-                   (SELECT SUM(ba.pop)
-                    FROM uueid_building_attrs ba
-                    WHERE NOT EXISTS (SELECT 1 FROM uueid_building_erps e WHERE e.idbat = ba.idbat)) AS total_pop
+                   SUM(hsd) AS hsd
             FROM uueid_exposure_ranges;
         """.toString(), progress)
 
@@ -570,30 +576,28 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 uueids text,
                 ha double precision,
                 hsd double precision,
-                total_pop double precision,
                 created_at timestamp with time zone DEFAULT now()
             );
             DELETE FROM ${outputTable} WHERE batch_name = '${batchName}';
             INSERT INTO ${outputTable}
-                (pk, batch_name, uueids, ha, hsd, total_pop)
+                (pk, batch_name, uueids, ha, hsd)
             SELECT '${batchName}',
                    '${batchName}',
                    '${uueidsSql}',
                    ha,
-                   hsd,
-                   total_pop
+                   hsd
             FROM uueid_global_agg;
         """.toString(), progress)
 
         def totalRow = sql.firstRow("""
-            SELECT ha, hsd, total_pop
+            SELECT ha, hsd
             FROM ${outputTable}
             WHERE batch_name = ?
         """.toString(), [batchName])
 
         String result = "table=${outputTable}; expo_table=${outputExpoTable}; " +
                 "batch_name=${batchName}; ha=${totalRow.ha}; " +
-                "hsd=${totalRow.hsd}; total_pop=${totalRow.total_pop}"
+                "hsd=${totalRow.hsd}"
         logger.info(result)
         return [result: result]
     }
