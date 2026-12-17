@@ -22,6 +22,7 @@ import javax.sql.DataSource
 import java.sql.Connection
 import java.sql.ResultSet
 import java.sql.Statement
+import java.time.Instant
 
 title = 'Full NoiseModelling computation that merge all UUEID into a single result for a department'
 description = 'Full NoiseModelling computation that merge all UUEID into a single result for a department'
@@ -227,6 +228,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
         throw new IllegalArgumentException("Invalid projectionName: ${input.projectionName}")
     }
     logger.info("Computing for department: $department")
+    Instant computationStart = Instant.now()
     ProgressVisitor departmentProgress = progress.subProcess(2)
     String extractionEnvelopeGeometryWKT
 
@@ -362,7 +364,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
                         source == "road" ? NoiseSource.ROAD : NoiseSource.HIGH_SPEED_TRAIN)
 
                 // Upload indicators
-                uploadIndicatorsTables(h2Connection, pgConnection, department, nutsCode, input.projectionName as String,  source == "road" ? 'R' : 'F')
+                uploadIndicatorsTables(h2Connection, pgConnection, department, nutsCode, input.projectionName as String,  source == "road" ? 'R' : 'F', computationStart, Instant.now())
 
                 // Upload CBS Table to remote PostGIS database
                 uploadCBS(h2Connection, pgConnection, department, input.projectionName as String,  source == "road" ? 'R' : 'F')
@@ -372,13 +374,26 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
 }
 
 /**
- * Upload the content of the facade exposure table to PostGIS
- * @param h2Connection Local h2 connection
+ * Upload the department exposure tables to PostGIS.
+ *
+ * <p>The output tables keep the source type ({@code typesource}) so that road
+ * and rail results can co-exist for the same department. Output tables are
+ * recomputable; existing tables created before source separation must be
+ * dropped before running the pipeline. The {@code begintime}/{@code endtime}
+ * columns record the computation window, like the per-UUEID {@code expo} table
+ * (Directive 2002/49/EC, Annex VI).</p>
+ *
+ * @param h2Connection Local H2 connection
  * @param pgConnection Remote PostGIS connection
- * @param uueid Infrastructure identifier
+ * @param department Department code (insee_dep)
+ * @param nutsCode NUTS code of the department
  * @param projectionName Projection name ex: hexa
+ * @param typeSource Source type: {@code R} for road, {@code F} for rail
+ * @param beginTime Start of the computation
+ * @param endTime End of the computation
  */
-static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnection, String department, String nutsCode, String projectionName, String typeSource) {
+static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnection, String department, String nutsCode,
+                                  String projectionName, String typeSource, Instant beginTime, Instant endTime) {
     Logger logger = LoggerFactory.getLogger(ComputePerDepartment.class)
     boolean tableExists = JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.facade_expo_dept_$projectionName")
     if(tableExists) {
@@ -414,7 +429,9 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
     try( Statement st = h2Connection.createStatement()
          ResultSet rs = st.executeQuery("""SELECT CONCAT('${department}', '_${typeSource}_', NOISELEVEL) pk,'${typeSource}' as typesource, '${nutsCode}' nutscode ,
                  '$department' insee_dep, NOISELEVEL, ROUND(PEOPLE)::integer PEOPLE,
-                 ROUND(DWELLINGS)::integer DWELLINGS, HOSPITALS , SCHOOLS , HA  , HSD , AREA , INDICETYPE 
+                 ROUND(DWELLINGS)::integer DWELLINGS, HOSPITALS , SCHOOLS , HA  , HSD , AREA , INDICETYPE,
+                 CAST('${beginTime}' AS TIMESTAMP WITH TIME ZONE) begintime,
+                 CAST('${endTime}' AS TIMESTAMP WITH TIME ZONE) endtime
                  FROM EXPO""")) {
         PostGISUtilities.copyResultSetToDatabase(h2Connection, rs, pgConnection,
                 "cbs_uge_output.expo_dept", false, batchSize)
