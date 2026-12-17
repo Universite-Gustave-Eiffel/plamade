@@ -114,6 +114,56 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
     }
 
     @Test
+    public void testCollectiveExposureUsesStrictUpperHalfMedianRule() throws SQLException {
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute("CREATE TABLE FACADE_EXPO(THE_GEOM GEOMETRY(POINTZ,2154), IDBAT VARCHAR, PKBAT INTEGER, UUEID VARCHAR, LDEN DOUBLE, LN DOUBLE)");
+            stmt.execute("CREATE TABLE BUILDINGS(PK INTEGER PRIMARY KEY, IDBAT VARCHAR, ERPS_NATURE VARCHAR, POP DOUBLE, NB_LOGTS_C INTEGER)");
+            stmt.execute("INSERT INTO BUILDINGS VALUES (1, 'BAT1', NULL, 90, 3)");
+            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(0, 0, 4), 2154), 'BAT1', 1, 'U1', 60, 60)");
+            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(1, 0, 4), 2154), 'BAT1', 1, 'U1', 55, 55)");
+            stmt.execute("INSERT INTO FACADE_EXPO VALUES (ST_SetSRID(ST_MakePoint(2, 0, 4), 2154), 'BAT1', 1, 'U1', 50, 50)");
+        }
+
+        ComputePerUUEID.generateExposureStatisticsByStep(connection, 1.0, 0.001377, 1000);
+
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM FACADE_EXPO WHERE rank_lden < 0.5")) {
+            assertTrue(rs.next());
+            assertEquals(1, rs.getInt(1));
+        }
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM FACADE_EXPO WHERE rank_lden = 0.5")) {
+            assertTrue(rs.next());
+            assertEquals(1, rs.getInt(1));
+        }
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM FACADE_EXPO WHERE rank_ln < 0.5")) {
+            assertTrue(rs.next());
+            assertEquals(1, rs.getInt(1));
+        }
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT people FROM EXPOSURE_RANGES WHERE indicetype = 'LD' AND noiselevel_start = 60")) {
+            assertTrue(rs.next());
+            assertEquals(90.0, rs.getDouble("people"), 0.01);
+        }
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT people FROM EXPOSURE_RANGES WHERE indicetype = 'LD' AND noiselevel_start = 55")) {
+            assertTrue(rs.next());
+            assertEquals(0.0, rs.getDouble("people"), 0.01);
+        }
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT people FROM EXPOSURE_RANGES WHERE indicetype = 'LN' AND noiselevel_start = 60")) {
+            assertTrue(rs.next());
+            assertEquals(90.0, rs.getDouble("people"), 0.01);
+        }
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT people FROM EXPOSURE_RANGES WHERE indicetype = 'LN' AND noiselevel_start = 55")) {
+            assertTrue(rs.next());
+            assertEquals(0.0, rs.getDouble("people"), 0.01);
+        }
+    }
+
+    @Test
     public void testGenerateBuildingsFacadeExpoUsesOriginalDelaunayOffset() throws SQLException {
         try (Statement stmt = connection.createStatement()) {
             stmt.execute("CREATE TABLE RECEIVERS_DELAUNAY(PK INTEGER PRIMARY KEY, THE_GEOM GEOMETRY(POINTZ,2154))");
