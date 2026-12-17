@@ -80,7 +80,7 @@ public class SlurmUtilities {
         String fullOutput = String.join("\n", commandOutput);
 
         // 2. Split the string into individual job records.
-        String[] jobRecords = fullOutput.split("(?=JobId=(\\d+(?:_\\d+)?) ArrayJobId=)");
+        String[] jobRecords = fullOutput.split("(?=JobId=(\\d+) ArrayJobId=)");
 
         // 3. Define patterns for the two fields we need
         // ArrayTaskId=(\d+) -> Captures digits
