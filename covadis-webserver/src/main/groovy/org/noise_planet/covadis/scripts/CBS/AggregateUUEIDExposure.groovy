@@ -108,12 +108,6 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
     if (uueidList.any { !(it ==~ /^[A-Za-z0-9_]+$/) }) {
         throw new IllegalArgumentException("Invalid UUEID in the list")
     }
-    boolean hasRoad = uueidList.any { ComputePerUUEID.isRoadUUEID(it) }
-    boolean hasRail = uueidList.any { it.toLowerCase().startsWith("rl") }
-    if (hasRoad && hasRail) {
-        throw new IllegalArgumentException("Cannot aggregate road and rail UUEIDs together")
-    }
-    boolean railSource = hasRail
 
     String batchName = (input.batch_name ?: "uueid_aggregation").toString().trim()
     if (batchName.isEmpty()) {
@@ -174,18 +168,33 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         """.toString(), progress)
 
         // Building attributes for the selected buildings.
-        // The department is the one containing the building centroid.
+        // Keep only the most recent millésime (annee/refprod) per idbat so older
+        // rows cannot duplicate population or building attributes. The department
+        // is the one containing the building centroid.
         runSql(pgConnection, """
             DROP TABLE IF EXISTS uueid_building_attrs;
             CREATE TEMP TABLE uueid_building_attrs AS
+            WITH building_latest AS (
+                SELECT DISTINCT ON (b.idbat)
+                       b.idbat, b.geom3d, COALESCE(b.nb_logts_c, 0)::integer AS nb_logts_c
+                FROM cbs_uge_input.c_batiment_s_${projectionName} b
+                JOIN (SELECT DISTINCT idbat FROM uueid_filtered) si
+                  ON si.idbat = b.idbat
+                ORDER BY b.idbat, b.annee DESC NULLS LAST, b.refprod DESC NULLS LAST
+            ),
+            population_latest AS (
+                SELECT DISTINCT ON (pop.idbat) pop.idbat, pop.pop_bat
+                FROM cbs_uge_input.c_population_${projectionName} pop
+                JOIN (SELECT DISTINCT idbat FROM uueid_filtered) si
+                  ON si.idbat = pop.idbat
+                ORDER BY pop.idbat, pop.annee DESC NULLS LAST, pop.refprod DESC NULLS LAST
+            )
             SELECT b.idbat,
-                   COALESCE(MAX(pop.pop_bat), 0)::double precision AS pop,
-                   COALESCE(MAX(b.nb_logts_c), 0)::integer          AS nb_logts_c,
-                   COALESCE(MAX(dep.insee_dep), 'UNKNOWN')          AS insee_dep
-            FROM cbs_uge_input.c_batiment_s_${projectionName} b
-            JOIN (SELECT DISTINCT idbat FROM uueid_filtered) si
-              ON si.idbat = b.idbat
-            LEFT JOIN cbs_uge_input.c_population_${projectionName} pop
+                   COALESCE(pop.pop_bat, 0)::double precision AS pop,
+                   b.nb_logts_c,
+                   COALESCE(dep.insee_dep, 'UNKNOWN') AS insee_dep
+            FROM building_latest b
+            LEFT JOIN population_latest pop
                    ON pop.idbat = b.idbat
             LEFT JOIN LATERAL (
                 SELECT d.insee_dep
@@ -193,27 +202,25 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 WHERE ST_Intersects(ST_Centroid(b.geom3d), d.the_geom)
                 ORDER BY d.insee_dep
                 LIMIT 1
-            ) dep ON true
-            GROUP BY b.idbat;
+            ) dep ON true;
             CREATE INDEX ON uueid_building_attrs(idbat);
+            -- ERP associations are also filtered on the latest millésime.
             DROP TABLE IF EXISTS uueid_building_erps;
             CREATE TEMP TABLE uueid_building_erps AS
-            SELECT DISTINCT s.idbat, s.iderps, bs.erps_nature
-            FROM (SELECT DISTINCT idbat FROM uueid_filtered) si
-            JOIN cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s
-              ON s.idbat = si.idbat
+            WITH correspond_latest AS (
+                SELECT DISTINCT ON (s.idbat, s.iderps) s.idbat, s.iderps
+                FROM cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s
+                JOIN (SELECT DISTINCT idbat FROM uueid_filtered) si
+                  ON si.idbat = s.idbat
+                ORDER BY s.idbat, s.iderps, s.annee DESC NULLS LAST, s.refprod DESC NULLS LAST
+            )
+            SELECT DISTINCT c.idbat, c.iderps, bs.erps_nature
+            FROM correspond_latest c
             JOIN cbs_uge_input.c_batimentsensible_${projectionName} bs
-              ON bs.iderps = s.iderps
+              ON bs.iderps = c.iderps
             WHERE bs.erps_nature IS NOT NULL;
             CREATE INDEX ON uueid_building_erps(idbat);
         """.toString(), progress)
-
-        String haFormula = railSource ?
-                "38.1596 - 2.05538 * er.noiselevel_mid + 0.0285 * er.noiselevel_mid * er.noiselevel_mid" :
-                "78.9270 - 3.1162 * er.noiselevel_mid + 0.0342 * er.noiselevel_mid * er.noiselevel_mid"
-        String hsdFormula = railSource ?
-                "67.5406 - 3.1852 * er.noiselevel_mid + 0.0391 * er.noiselevel_mid * er.noiselevel_mid" :
-                "19.4312 - 0.9336 * er.noiselevel_mid + 0.0126 * er.noiselevel_mid * er.noiselevel_mid"
 
         // 1 dB exposure ranges, as used by the Java health indicators.
         runSql(pgConnection, """
@@ -299,19 +306,17 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 FROM receiver_ranked r
                 GROUP BY r.idbat
             ),
-            -- Health exposure bands start at 55 dB Lden and 50 dB Lnight
-            -- (Directive 2002/49/EC, Annex VI reporting thresholds).
             ranges AS (
                 SELECT 'LD'::text AS indicetype,
                        gs::double precision         AS noiselevel_start,
                        (gs + 1)::double precision   AS noiselevel_end,
                        (gs + 0.5)::double precision AS noiselevel_mid
-                FROM generate_series(55, 74) AS gs
+                FROM generate_series(35, 74) AS gs
                 UNION ALL
                 SELECT 'LD', 75.0::double precision, 200.0::double precision, 75.5::double precision
                 UNION ALL
                 SELECT 'LN', gs::double precision, (gs + 1)::double precision, (gs + 0.5)::double precision
-                FROM generate_series(50, 69) AS gs
+                FROM generate_series(30, 69) AS gs
                 UNION ALL
                 SELECT 'LN', 70.0::double precision, 200.0::double precision, 70.5::double precision
             ),
@@ -471,10 +476,12 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                    er.hospitals,
                    er.schools,
                    CASE WHEN er.indicetype = 'LD'
-                        THEN er.people * (${haFormula}) / 100.0
+                        THEN er.people * (78.9270 - 3.1162 * er.noiselevel_mid
+                                        + 0.0342 * er.noiselevel_mid * er.noiselevel_mid) / 100.0
                         ELSE 0.0 END AS ha,
                    CASE WHEN er.indicetype = 'LN'
-                        THEN er.people * (${hsdFormula}) / 100.0
+                        THEN er.people * (19.4312 - 0.9336 * er.noiselevel_mid
+                                        + 0.0126 * er.noiselevel_mid * er.noiselevel_mid) / 100.0
                         ELSE 0.0 END AS hsd
             FROM exposure_ranges er;
         """.toString(), progress)
@@ -511,20 +518,22 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             INSERT INTO ${outputExpoTable}
                 (pk, batch_name, uueids, noiselevel, people, dwellings,
                  hospitals, schools, ha, hsd, indicetype)
-            -- Five-dB summary bands also start at 55 dB Lden and 50 dB Lnight
-            -- (Directive 2002/49/EC, Annex VI reporting thresholds).
             WITH ranges5 AS (
                 SELECT 'LD'::text AS indicetype,
                        gs::double precision          AS noiselevel_start,
                        (gs + 5)::double precision    AS noiselevel_end,
                        (gs + 2.5)::double precision  AS noiselevel_mid,
                        CASE gs
+                           WHEN 35 THEN 'Lden3539'
+                           WHEN 40 THEN 'Lden4044'
+                           WHEN 45 THEN 'Lden4549'
+                           WHEN 50 THEN 'Lden5054'
                            WHEN 55 THEN 'Lden5559'
                            WHEN 60 THEN 'Lden6064'
                            WHEN 65 THEN 'Lden6569'
                            WHEN 70 THEN 'Lden7074'
                        END AS noiselevel
-                FROM generate_series(55, 70, 5) AS gs
+                FROM generate_series(35, 70, 5) AS gs
                 UNION ALL
                 SELECT 'LD', 75.0::double precision, 200.0::double precision,
                        77.5::double precision, 'LdenGreaterThan75'
@@ -534,12 +543,16 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                        (gs + 5)::double precision,
                        (gs + 2.5)::double precision,
                        CASE gs
+                           WHEN 30 THEN 'Lnight3034'
+                           WHEN 35 THEN 'Lnight3539'
+                           WHEN 40 THEN 'Lnight4044'
+                           WHEN 45 THEN 'Lnight4549'
                            WHEN 50 THEN 'Lnight5054'
                            WHEN 55 THEN 'Lnight5559'
                            WHEN 60 THEN 'Lnight6064'
                            WHEN 65 THEN 'Lnight6569'
                        END
-                FROM generate_series(50, 65, 5) AS gs
+                FROM generate_series(30, 65, 5) AS gs
                 UNION ALL
                 SELECT 'LN', 70.0::double precision, 200.0::double precision,
                        72.5::double precision, 'LnightGreaterThan70'

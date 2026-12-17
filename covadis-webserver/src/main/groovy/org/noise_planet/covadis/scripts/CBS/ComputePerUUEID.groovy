@@ -355,14 +355,13 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
             def nutsCode = codeDeptToNuts.get(codeDept)
             logger.info("Processing CBS codeDept: $codeDept, nutsCode: $nutsCode")
 
-            NoiseSource noiseSource = fetchSourceType(pgConnection, uueid)
-            generateCBS(h2Connection, stepsProgress, noiseSource)
+            generateCBS(h2Connection, stepsProgress, fetchSourceType(pgConnection, uueid))
 
             generateBuildingsFacadeExpo(h2Connection)
 
-            // CPI is a department-level indicator only: no total population can be
-            // assigned to an infrastructure (UUEID), so computeCpi is disabled here.
-            generateExposureStatisticsFromFacadeExpo(h2Connection, 0.0d, 0, noiseSource, false)
+            def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
+            logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
+            generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer)
 
             // Upload CBS Table to remote PostGIS database
             uploadCBS(h2Connection, pgConnection, uueid, nutsCode, input.projectionName as String)
@@ -632,25 +631,20 @@ CREATE TABLE ROAD_NOISE_LEVEL_RANGES(cbstype varchar, period varchar, noiselevel
 }
 
 /**
- * Generates exposure statistics from facade exposure data.
- *
- * <p>Health exposure bands start at 55 dB Lden and 50 dB Lnight, the reporting
- * thresholds of Directive 2002/49/EC, Annex VI.</p>
- *
+ * Generates exposure statistics from facade exposure data
  * @param h2Connection H2 database connection
  * @param cpiPerPersonPerYear Incidence proportion of ischemic heart disease per person per year
  * @param population Population count
  */
-static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, double cpiPerPersonPerYear, int population,
-                                                     NoiseSource source = NoiseSource.ROAD, boolean computeCpi = true) {
+static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, double cpiPerPersonPerYear, int population) {
     // First compute statistics using 1dB step
-    generateExposureStatisticsByStep(h2Connection, 1.0, cpiPerPersonPerYear, population, source, computeCpi)
+    generateExposureStatisticsByStep(h2Connection, 1.0, cpiPerPersonPerYear, population)
 
     // Create the expected ranges (5dB step) for the original EXPO
 
     def rangeSql = generateNoiseRangesSql(
-            55.0,
-            50.0,
+            35.0,
+            30.0,
             5,
             75.0,
             70.0,
@@ -694,23 +688,18 @@ static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, dou
 }
 
 /**
- * Generates exposure statistics by step.
- *
- * <p>Exposure classes start at 55 dB Lden and 50 dB Lnight
- * (Directive 2002/49/EC, Annex VI).</p>
- *
+ * Generates exposure statistics by step
  * @param h2Connection Database connection
  * @param step Step size (in the aggregation in dB for the computation of population exposures)
  * @param cpiPerPersonPerYear Incidence proportion of ischemic heart disease per person per year
  * @param population Population
  * @return
  */
-static def generateExposureStatisticsByStep(Connection h2Connection, double step, double cpiPerPersonPerYear, int population,
-                                            NoiseSource source = NoiseSource.ROAD, boolean computeCpi = true) {
+static def generateExposureStatisticsByStep(Connection h2Connection, double step, double cpiPerPersonPerYear, int population) {
 
     def rangeSql = generateNoiseRangesSql(
-            55.0,
-            50.0,
+            35.0,
+            30.0,
             step,
             75.0,
             70.0,
@@ -807,7 +796,7 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
                indicetype = 'LN' AND FE.LN >= noiselevel_start AND FE.LN < noiselevel_end), 0);
         """)
 
-    generateHealthStatistics(h2Connection, cpiPerPersonPerYear, population, source, computeCpi)
+    generateHealthStatistics(h2Connection, cpiPerPersonPerYear, population)
 }
 
 /**
@@ -817,39 +806,28 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
  * @param population
  * @return
  */
-static def generateHealthStatistics(Connection h2Connection, double cpiPerPersonPerYear, int population,
-                                    NoiseSource source = NoiseSource.ROAD, boolean computeCpi = true) {
-    boolean isRoad = source == NoiseSource.ROAD
-    boolean doCpi = computeCpi && isRoad
-    String haFormula = isRoad ?
-            "78.9270 - 3.1162 * noiselevel_mid + 0.0342 * noiselevel_mid * noiselevel_mid" :
-            "38.1596 - 2.05538 * noiselevel_mid + 0.0285 * noiselevel_mid * noiselevel_mid"
-    String hsdFormula = isRoad ?
-            "19.4312 - 0.9336 * noiselevel_mid + 0.0126 * noiselevel_mid * noiselevel_mid" :
-            "67.5406 - 3.1852 * noiselevel_mid + 0.0391 * noiselevel_mid * noiselevel_mid"
-    String cpiExpression = doCpi ? """
-            (
-                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) * $population)
-                /
-                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) + $population)
-            ) * CAST(${cpiPerPersonPerYear} AS DOUBLE)""" : "CAST(NULL AS DOUBLE)"
-    String totalPopExpression = computeCpi ? "$population" : "CAST(NULL AS DOUBLE)"
+static def generateHealthStatistics(Connection h2Connection, double cpiPerPersonPerYear, int population) {
+
 
     runSqlQuery(h2Connection, """
         -- Compute RR
         UPDATE EXPOSURE_RANGES EXPO SET RR = CASE WHEN noiselevel_mid >= 53 THEN EXP((LN(1.08)/10)*(noiselevel_mid - 53)) ELSE 1 END WHERE indicetype = 'LD';
-        -- Compute HA and HSD
-        UPDATE EXPOSURE_RANGES EXPO SET HA = people * ($haFormula) / 100.0 WHERE indicetype = 'LD';
-        UPDATE EXPOSURE_RANGES EXPO SET HSD = people * ($hsdFormula) / 100.0 WHERE indicetype = 'LN';
+        -- Compute HA
+        UPDATE EXPOSURE_RANGES EXPO SET HA = people * (78.9270 - 3.1162 * noiselevel_mid + 0.0342 * noiselevel_mid * noiselevel_mid) / 100.0 WHERE indicetype = 'LD';
+        UPDATE EXPOSURE_RANGES EXPO SET HSD = people * (19.4312 - 0.9336 * noiselevel_mid + 0.0126 * noiselevel_mid * noiselevel_mid) / 100.0 WHERE indicetype = 'LN';
         -- Create global indicators
         DROP TABLE IF EXISTS EXPO_GLOBAL;
         CREATE TABLE EXPO_GLOBAL(cpi double precision, ha double precision, hsd double precision, total_pop double precision);
         INSERT INTO EXPO_GLOBAL(cpi, ha, hsd, total_pop)
         SELECT 
-            $cpiExpression AS cpi,
+            (
+                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) * $population)
+                / 
+                (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) + $population)
+            ) * CAST(${cpiPerPersonPerYear} AS DOUBLE) AS cpi,        
             SUM(CAST(CASE WHEN indicetype = 'LD' THEN HA ELSE 0 END AS DOUBLE)) AS ha,
             SUM(CAST(CASE WHEN indicetype = 'LN' THEN HSD ELSE 0 END AS DOUBLE)) AS hsd,
-            $totalPopExpression AS total_pop
+            $population AS total_pop
         FROM EXPOSURE_RANGES
         """)
 }
@@ -1798,6 +1776,11 @@ static boolean GenerateReceiversFiltered(Connection h2Connection, Logger logger,
 
 /**
  * Fetches buildings within the specified envelope.
+ *
+ * <p>For each source table, only the most recent millésime
+ * ({@code annee}/{@code refprod}) is kept per building or ERP association so
+ * older rows cannot duplicate {@code BUILDINGS} and population values.</p>
+ *
  * @param input The input map.
  * @param pgConnection The PostgreSQL database connection.
  * @param extractionEnvelopeGeometry The extraction envelope geometry.
@@ -1809,12 +1792,35 @@ static fetchBuildings(Map input, Connection pgConnection, String extractionEnvel
     Logger logger = LoggerFactory.getLogger(this.class)
     logger.info("Fetch buildings..")
     def projectionName = input.projectionName
-    def tableQuery = """SELECT ST_Force2D(b.geom3d) as the_geom, b.bat_haut as height, b.idbat, COALESCE(p.pop_bat, 0) as pop, COALESCE(b.nb_logts_c, 0) as nb_logts_c, b.bat_idtopo, bs.erps_nature, s.iderps
-             FROM cbs_uge_input.c_batiment_s_${projectionName} b 
-                LEFT JOIN cbs_uge_input.c_population_${projectionName} p ON b.idbat = p.idbat  
-                LEFT JOIN cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s ON b.idbat = s.idbat
-                LEFT JOIN cbs_uge_input.c_batimentsensible_${projectionName} bs ON s.iderps = bs.iderps
-             WHERE ST_Intersects(b.geom3d, '${extractionEnvelopeGeometry}'::geometry)"""
+    // Keep only the most recent millésime (annee/refprod) for each source table.
+    // Otherwise older rows duplicate BUILDINGS, population and ERP associations.
+    def tableQuery = """WITH building_latest AS (
+                SELECT DISTINCT ON (b.idbat)
+                       ST_Force2D(b.geom3d) AS the_geom,
+                       b.bat_haut AS height,
+                       b.idbat,
+                       COALESCE(b.nb_logts_c, 0) AS nb_logts_c,
+                       b.bat_idtopo
+                FROM cbs_uge_input.c_batiment_s_${projectionName} b
+                WHERE ST_Intersects(b.geom3d, '${extractionEnvelopeGeometry}'::geometry)
+                ORDER BY b.idbat, b.annee DESC NULLS LAST, b.refprod DESC NULLS LAST
+             ), population_latest AS (
+                SELECT DISTINCT ON (p.idbat) p.idbat, p.pop_bat
+                FROM cbs_uge_input.c_population_${projectionName} p
+                JOIN building_latest bl ON bl.idbat = p.idbat
+                ORDER BY p.idbat, p.annee DESC NULLS LAST, p.refprod DESC NULLS LAST
+             ), correspond_latest AS (
+                SELECT DISTINCT ON (s.idbat, s.iderps) s.idbat, s.iderps
+                FROM cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s
+                JOIN building_latest bl ON bl.idbat = s.idbat
+                ORDER BY s.idbat, s.iderps, s.annee DESC NULLS LAST, s.refprod DESC NULLS LAST
+             )
+             SELECT bl.the_geom, bl.height, bl.idbat, COALESCE(p.pop_bat, 0) AS pop,
+                    bl.nb_logts_c, bl.bat_idtopo, bs.erps_nature, s.iderps
+             FROM building_latest bl
+                LEFT JOIN population_latest p ON bl.idbat = p.idbat
+                LEFT JOIN correspond_latest s ON bl.idbat = s.idbat
+                LEFT JOIN cbs_uge_input.c_batimentsensible_${projectionName} bs ON s.iderps = bs.iderps"""
 
     try( Statement st = pgConnection.createStatement()
          ResultSet rs = st.executeQuery(tableQuery)) {

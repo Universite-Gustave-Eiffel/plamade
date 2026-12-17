@@ -138,19 +138,25 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
                     CREATE TABLE IF NOT EXISTS cbs_uge_input.c_batiment_s_hexa (
                         geom3d geometry(MultiPolygonZ,2154),
                         idbat varchar(32),
-                        nb_logts_c int4
+                        nb_logts_c int4,
+                        annee varchar(4),
+                        refprod varchar(9)
                     )
                     """);
             st.execute("""
                     CREATE TABLE IF NOT EXISTS cbs_uge_input.c_population_hexa (
                         idbat varchar(32),
-                        pop_bat numeric
+                        pop_bat numeric,
+                        annee varchar(4),
+                        refprod varchar(9)
                     )
                     """);
             st.execute("""
                     CREATE TABLE IF NOT EXISTS cbs_uge_input.c_correspond_batiment_batimentsensible_hexa (
                         idbat varchar(32),
-                        iderps varchar(32)
+                        iderps varchar(32),
+                        annee varchar(4),
+                        refprod varchar(9)
                     )
                     """);
             st.execute("""
@@ -179,8 +185,8 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
 
     private static void insertBuildingsAndPopulation(Connection pgConnection) throws SQLException {
         try (PreparedStatement ps = pgConnection.prepareStatement(
-                "INSERT INTO cbs_uge_input.c_batiment_s_hexa (geom3d, idbat, nb_logts_c) " +
-                        "VALUES (ST_Multi(ST_GeomFromText(?, 2154)), ?, ?)")) {
+                "INSERT INTO cbs_uge_input.c_batiment_s_hexa (geom3d, idbat, nb_logts_c, annee, refprod) " +
+                        "VALUES (ST_Multi(ST_GeomFromText(?, 2154)), ?, ?, '2023', '130018310')")) {
             addBuilding(ps, 100, BAT_A, 1);
             addBuilding(ps, 200, BAT_B, 4);
             addBuilding(ps, 250, BAT_ERP1, 2);
@@ -189,7 +195,8 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
             ps.executeBatch();
         }
         try (PreparedStatement ps = pgConnection.prepareStatement(
-                "INSERT INTO cbs_uge_input.c_population_hexa (idbat, pop_bat) VALUES (?, ?)")) {
+                "INSERT INTO cbs_uge_input.c_population_hexa (idbat, pop_bat, annee, refprod) " +
+                        "VALUES (?, ?, '2023', '130018310')")) {
             ps.setString(1, BAT_A);
             ps.setDouble(2, 4);
             ps.addBatch();
@@ -206,6 +213,14 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
             ps.setDouble(2, 9);
             ps.addBatch();
             ps.executeBatch();
+        }
+        // Older millésime rows must be ignored by the aggregation.
+        try (Statement st = pgConnection.createStatement()) {
+            st.execute("INSERT INTO cbs_uge_input.c_batiment_s_hexa (geom3d, idbat, nb_logts_c, annee, refprod) " +
+                    "VALUES (ST_Multi(ST_GeomFromText('POLYGON Z((199 0 0, 201 0 0, 201 1 0, 199 1 0, 199 0 0))', 2154)), " +
+                    "'" + BAT_B + "', 1, '2000', '000000000')");
+            st.execute("INSERT INTO cbs_uge_input.c_population_hexa (idbat, pop_bat, annee, refprod) " +
+                    "VALUES ('" + BAT_B + "', 999, '2000', '000000000')");
         }
         try (Statement st = pgConnection.createStatement()) {
             // Virtual departments: building A in T01, building B in T02.
