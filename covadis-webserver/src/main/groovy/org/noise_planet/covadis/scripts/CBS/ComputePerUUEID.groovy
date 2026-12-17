@@ -360,9 +360,9 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
 
             generateBuildingsFacadeExpo(h2Connection)
 
-            def cpiData = pgSql.firstRow("SELECT (taux_incidence / 100000) cpi_per_person, pop_dept FROM cbs_uge_input.CPI WHERE codedept = $codeDept")
-            logger.info("CPI per person for department {}: {}", codeDept, cpiData.cpi_per_person, cpiData.pop_dept)
-            generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double, cpiData.pop_dept as Integer, noiseSource)
+            // CPI is a department-level indicator only: no total population can be
+            // assigned to an infrastructure (UUEID), so computeCpi is disabled here.
+            generateExposureStatisticsFromFacadeExpo(h2Connection, 0.0d, 0, noiseSource, false)
 
             // Upload CBS Table to remote PostGIS database
             uploadCBS(h2Connection, pgConnection, uueid, nutsCode, input.projectionName as String)
@@ -638,9 +638,9 @@ CREATE TABLE ROAD_NOISE_LEVEL_RANGES(cbstype varchar, period varchar, noiselevel
  * @param population Population count
  */
 static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, double cpiPerPersonPerYear, int population,
-                                                     NoiseSource source = NoiseSource.ROAD) {
+                                                     NoiseSource source = NoiseSource.ROAD, boolean computeCpi = true) {
     // First compute statistics using 1dB step
-    generateExposureStatisticsByStep(h2Connection, 1.0, cpiPerPersonPerYear, population, source)
+    generateExposureStatisticsByStep(h2Connection, 1.0, cpiPerPersonPerYear, population, source, computeCpi)
 
     // Create the expected ranges (5dB step) for the original EXPO
 
@@ -698,7 +698,7 @@ static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, dou
  * @return
  */
 static def generateExposureStatisticsByStep(Connection h2Connection, double step, double cpiPerPersonPerYear, int population,
-                                            NoiseSource source = NoiseSource.ROAD) {
+                                            NoiseSource source = NoiseSource.ROAD, boolean computeCpi = true) {
 
     def rangeSql = generateNoiseRangesSql(
             35.0,
@@ -792,7 +792,7 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
                indicetype = 'LN' AND FE.LN >= noiselevel_start AND FE.LN < noiselevel_end), 0);
         """)
 
-    generateHealthStatistics(h2Connection, cpiPerPersonPerYear, population, source)
+    generateHealthStatistics(h2Connection, cpiPerPersonPerYear, population, source, computeCpi)
 }
 
 /**
@@ -803,20 +803,22 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
  * @return
  */
 static def generateHealthStatistics(Connection h2Connection, double cpiPerPersonPerYear, int population,
-                                    NoiseSource source = NoiseSource.ROAD) {
+                                    NoiseSource source = NoiseSource.ROAD, boolean computeCpi = true) {
     boolean isRoad = source == NoiseSource.ROAD
+    boolean doCpi = computeCpi && isRoad
     String haFormula = isRoad ?
             "78.9270 - 3.1162 * noiselevel_mid + 0.0342 * noiselevel_mid * noiselevel_mid" :
             "38.1596 - 2.05538 * noiselevel_mid + 0.0285 * noiselevel_mid * noiselevel_mid"
     String hsdFormula = isRoad ?
             "19.4312 - 0.9336 * noiselevel_mid + 0.0126 * noiselevel_mid * noiselevel_mid" :
             "67.5406 - 3.1852 * noiselevel_mid + 0.0391 * noiselevel_mid * noiselevel_mid"
-    String cpiExpression = isRoad ? """
+    String cpiExpression = doCpi ? """
             (
                 (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) * $population)
                 /
                 (SUM(CAST(CASE WHEN indicetype = 'LD' AND RR > 1 THEN people * (RR - 1) ELSE 0 END AS DOUBLE)) + $population)
             ) * CAST(${cpiPerPersonPerYear} AS DOUBLE)""" : "CAST(NULL AS DOUBLE)"
+    String totalPopExpression = computeCpi ? "$population" : "CAST(NULL AS DOUBLE)"
 
     runSqlQuery(h2Connection, """
         -- Compute RR
@@ -832,7 +834,7 @@ static def generateHealthStatistics(Connection h2Connection, double cpiPerPerson
             $cpiExpression AS cpi,
             SUM(CAST(CASE WHEN indicetype = 'LD' THEN HA ELSE 0 END AS DOUBLE)) AS ha,
             SUM(CAST(CASE WHEN indicetype = 'LN' THEN HSD ELSE 0 END AS DOUBLE)) AS hsd,
-            $population AS total_pop
+            $totalPopExpression AS total_pop
         FROM EXPOSURE_RANGES
         """)
 }

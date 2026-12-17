@@ -133,6 +133,25 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
     }
 
     @Test
+    public void testComputeRoadHealthStatisticsWithoutCpi() throws SQLException {
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute("RUNSCRIPT FROM '" + Objects.requireNonNull(TestCBSH2ScriptsSide.class.getResource("testGenerateHealthStatistics.sql")).getFile() + "'");
+        }
+
+        ComputePerUUEID.generateHealthStatistics(connection, 0.001377, 500000, NoiseSource.ROAD, false);
+
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT CPI, HA, HSD, TOTAL_POP FROM EXPO_GLOBAL")) {
+            assertTrue(rs.next());
+            assertNull(rs.getObject("CPI"));
+            assertNull(rs.getObject("TOTAL_POP"));
+            assertEquals(57482.775, rs.getFloat("HA"), 0.01);
+            assertEquals(13454.849, rs.getFloat("HSD"), 0.01);
+            assertFalse(rs.next());
+        }
+    }
+
+    @Test
     public void testGenerateBuildingsFacadeExpoUsesOriginalDelaunayOffset() throws SQLException {
         try (Statement stmt = connection.createStatement()) {
             stmt.execute("CREATE TABLE RECEIVERS_DELAUNAY(PK INTEGER PRIMARY KEY, THE_GEOM GEOMETRY(POINTZ,2154))");
