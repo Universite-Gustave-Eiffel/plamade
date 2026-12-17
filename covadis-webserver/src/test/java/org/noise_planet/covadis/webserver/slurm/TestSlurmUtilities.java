@@ -77,4 +77,26 @@ public class TestSlurmUtilities {
         assertNull(parsed.get("sha"));
         assertNull(parsed.get("digest"));
     }
+
+    @Test
+    public void testParseSlurmArrayTaskJobIds() {
+        List<SlurmJobStatus> statuses = SlurmUtilities.parseSlurmStatus(List.of(
+                "JobId=123_1 ArrayJobId=123 ArrayTaskId=1 JobState=RUNNING Reason=None",
+                "JobId=123_2 ArrayJobId=123 ArrayTaskId=2 JobState=COMPLETED Reason=None"));
+        assertEquals(2, statuses.size());
+        assertEquals(1, statuses.get(0).taskId);
+        assertEquals("RUNNING", statuses.get(0).status);
+        assertEquals(2, statuses.get(1).taskId);
+        assertEquals("COMPLETED", statuses.get(1).status);
+    }
+
+    @Test
+    public void testStoppedAndCancelledKnownStatuses() {
+        SlurmJobKnownStatus stopped = java.util.Arrays.stream(SlurmSession.SLURM_JOB_KNOWN_STATUSES)
+                .filter(s -> s.status.equals("STOPPED")).findFirst().orElse(null);
+        assertNotNull(stopped);
+        assertFalse(stopped.finished);
+        assertTrue(java.util.Arrays.stream(SlurmSession.SLURM_JOB_KNOWN_STATUSES)
+                .anyMatch(s -> s.status.equals("CANCELLED") && s.finished && s.error));
+    }
 }

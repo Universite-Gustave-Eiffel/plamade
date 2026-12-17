@@ -93,6 +93,14 @@ outputs = [result: [name: 'Result output string', title: 'Result output string',
 def exec(Connection connection, Map input, ProgressVisitor progress) {
 
     Logger logger = LoggerFactory.getLogger(this.class)
+    String department = input.department as String
+    if (department == null || !(department ==~ /^[0-9A-Za-z]{1,3}$/)) {
+        throw new IllegalArgumentException("Invalid department code: ${department}")
+    }
+    String projectionName = input.projectionName as String
+    if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(projectionName)) {
+        throw new IllegalArgumentException("Invalid projectionName: ${projectionName}")
+    }
 
     // Fetch PostGIS connection settings from the configuration table
     Sql h2sql = new Sql(connection)
@@ -114,7 +122,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         def mainConfiguration = ComputePerUUEID.fetchNoiseModellingConfiguration(sql, input.conf as Integer)
 
         // Fetch nuts table
-        def codeDeptToNuts = ComputePerUUEID.fetchCodeDeptToNutsMap(sql)
+        def codeDeptToNuts = ComputePerUUEID.fetchCodeDeptToNutsMap(sql).withDefault { "" }
 
         def tempDirectory = File.createTempDir()
         String databaseName = "h2_${input.department}_" + System.currentTimeSeconds()
@@ -267,6 +275,11 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
 
         // Look for the station near the centroid of the department
         ComputePerUUEID.fetchAtmosphericPeriodFromStations(input, pgConnection, extractionEnvelopeGeometry.centroid, h2Connection, new EmptyProgressVisitor())
+    }
+    // Fail fast if the department CPI row is missing instead of throwing a NullPointerException later.
+    String checkedCodeDept = department.length() < 3 ? department.padLeft(3, '0') : department
+    if (pgSql.firstRow("SELECT 1 FROM cbs_uge_input.CPI WHERE codedept = $checkedCodeDept") == null) {
+        throw new IllegalArgumentException("No CPI data for department '${checkedCodeDept}'")
     }
     // Separate propagation for roads and rails but common input data
     ProgressVisitor sourceProgress = departmentProgress.subProcess(2)

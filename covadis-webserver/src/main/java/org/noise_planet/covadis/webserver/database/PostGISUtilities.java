@@ -335,6 +335,7 @@ public class PostGISUtilities {
         List<TableLocation> fieldTableLocations = columnInfos.stream().map(ColumnInfo::tableLocation).toList();
 
         // Drop and Create target table
+        boolean tableCreated = false;
         if (!JDBCUtilities.tableExists(targetConnection, targetTableName) || dropTargetTable) {
             if (dropTargetTable) {
                 try (Statement targetConnectionStatement = targetConnection.createStatement()) {
@@ -347,6 +348,7 @@ public class PostGISUtilities {
             } catch (SQLException e) {
                 rethrowException(e, createTableSql);
             }
+            tableCreated = true;
         }
 
         // Insert values using batch
@@ -381,7 +383,7 @@ public class PostGISUtilities {
         }
 
         // Add primary key if applicable
-        if (!fieldTableLocations.isEmpty() && !fieldTableLocations.getFirst().getTable().isEmpty() &&
+        if (tableCreated && !fieldTableLocations.isEmpty() && !fieldTableLocations.getFirst().getTable().isEmpty() &&
                 fieldTableLocations.stream().allMatch(t -> t.equals(fieldTableLocations.getFirst()))) {
             Tuple<String, Integer> pkInfo = JDBCUtilities.getIntegerPrimaryKeyNameAndIndex(resultSetConnection, fieldTableLocations.getFirst());
             if (pkInfo != null && columnInfos.stream().anyMatch(c -> c.name().equalsIgnoreCase(pkInfo.first()))) {
@@ -401,9 +403,12 @@ public class PostGISUtilities {
      */
     public static void rethrowException(SQLException e, String sqlQuery) throws SQLException {
         if(e instanceof PSQLException psqlException && psqlException.getServerErrorMessage() != null) {
-            String sqlWithErrorMarker = sqlQuery.substring(0,
-                    psqlException.getServerErrorMessage().getPosition()) + "[*]" +
-                    sqlQuery.substring(psqlException.getServerErrorMessage().getPosition());
+            String sqlWithErrorMarker = sqlQuery;
+            int position = psqlException.getServerErrorMessage().getPosition();
+            if (position > 0 && position <= sqlQuery.length()) {
+                int index = position - 1;
+                sqlWithErrorMarker = sqlQuery.substring(0, index) + "[*]" + sqlQuery.substring(index);
+            }
 
             throw new SQLException(MessageFormat.format("Error while executing this query {0}",
                     sqlWithErrorMarker), e);

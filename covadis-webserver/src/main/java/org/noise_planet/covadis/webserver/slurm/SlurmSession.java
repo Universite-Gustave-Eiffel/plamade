@@ -45,9 +45,16 @@ public class SlurmSession implements AutoCloseable {
             new SlurmJobKnownStatus("PREEMPTED", false, false), // The job was terminated because of preemption by another job.
             new SlurmJobKnownStatus("RUNNING", false, false), // The job currently is allocated to a node and is running.
             new SlurmJobKnownStatus("SUSPENDED", false, false), // A running job has been stopped with its cores released to other jobs.
-            new SlurmJobKnownStatus("STOPPED", true, false), // A running job has been stopped with its cores retained.
+            new SlurmJobKnownStatus("STOPPED", false, false), // A running job has been stopped with its cores retained.
             new SlurmJobKnownStatus("CANCELED", true, true), // Job canceled by system or user
-            new SlurmJobKnownStatus("TIMEOUT", true, true) // Job timeout (will not be restarted)
+            new SlurmJobKnownStatus("CANCELLED", true, true), // Slurm spelling for a cancelled job
+            new SlurmJobKnownStatus("TIMEOUT", true, true), // Job timeout (will not be restarted)
+            new SlurmJobKnownStatus("BOOT_FAIL", true, true), // Job terminated due to launch failure
+            new SlurmJobKnownStatus("DEADLINE", true, true), // Job exceeded its deadline
+            new SlurmJobKnownStatus("NODE_FAIL", true, true), // Job terminated due to failure of one or more nodes
+            new SlurmJobKnownStatus("OUT_OF_MEMORY", true, true), // Job ran out of memory
+            new SlurmJobKnownStatus("REVOKED", true, true), // Job was revoked by the system
+            new SlurmJobKnownStatus("SPECIAL_EXIT", true, true) // Job exited with a special exit code
     };
 
     public static final int SFTP_TIMEOUT = 60000;

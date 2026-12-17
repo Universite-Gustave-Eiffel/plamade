@@ -136,6 +136,13 @@ static final double barrier_length = 1.0;
 
 def exec(Connection connection, Map input, ProgressVisitor progress) {
     Logger logger = LoggerFactory.getLogger(this.class)
+    if (!Generate_roads_sources.getSRIDFromTableExtensionName().containsKey(input.projectionName as String)) {
+        throw new IllegalArgumentException("Invalid projectionName: ${input.projectionName}")
+    }
+    String uueidPattern = (input.uueid_pattern ?: "").toString().trim()
+    if (uueidPattern.isEmpty()) {
+        throw new IllegalArgumentException("Invalid UUEID pattern: ${input.uueid_pattern}")
+    }
 
     // Fetch PostGIS connection settings from the configuration table
     Sql h2sql = new Sql(connection)
@@ -207,6 +214,9 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
 }
 
 static void listUUEID(String uueid, Sql sql, Map input, ArrayList<String> idList) {
+    if (uueid == null || !(uueid ==~ /^[A-Za-z0-9_%-]+$/)) {
+        throw new IllegalArgumentException("Invalid UUEID pattern: ${uueid}")
+    }
     if (uueid.contains("%") || uueid.contains("_")) {
         sql.rows("SELECT DISTINCT uueid from cbs_uge_output.routier_emission_${input.projectionName} WHERE uueid LIKE '$uueid' UNION SELECT DISTINCT uueid from cbs_uge_input.n_ferroviaire_ligne WHERE uueid LIKE '$uueid'" as String).each {
             row ->
@@ -351,8 +361,12 @@ def computeForUUEID(String uueid, DataSource h2DataSource, Connection pgConnecti
             // Generate IsoContours
 
             // Extract metadata
-            def codeDept = uueid.split("_")[3].substring(0, 3)
-            def nutsCode = codeDeptToNuts.get(codeDept)
+            def uueidParts = uueid.split("_")
+            String codeDept = uueidParts.length > 3 ? uueidParts[3].take(3).padLeft(3, '0') : ""
+            if (codeDept.isEmpty()) {
+                throw new IllegalArgumentException("Unable to extract department from UUEID '${uueid}'")
+            }
+            String nutsCode = codeDeptToNuts.get(codeDept) ?: ""
             logger.info("Processing CBS codeDept: $codeDept, nutsCode: $nutsCode")
 
             NoiseSource noiseSource = fetchSourceType(pgConnection, uueid)
