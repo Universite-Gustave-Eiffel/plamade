@@ -725,11 +725,7 @@ static void generateAndUploadDepartmentResults(Map input, Connection pgConnectio
     ComputePerUUEID.generateExposureStatisticsFromFacadeExpo(h2Connection, cpiData.cpi_per_person as Double,
             cpiData.pop_dept as Integer, NoiseSource.HIGH_SPEED_TRAIN, true)
 
-    if (ComputePerDepartment.class.methods.any { it.name == 'uploadIndicatorsTables' && it.parameterCount == 8 }) {
-        uploadIndicatorsTables(h2Connection, pgConnection, department, nutsCode, input.projectionName as String,
-                typeSource, java.time.Instant.now(), java.time.Instant.now())
-    } else {
-        uploadIndicatorsTables(h2Connection, pgConnection, department, nutsCode, input.projectionName as String, typeSource)
-    }
+    uploadIndicatorsTables(h2Connection, pgConnection, department, nutsCode, input.projectionName as String,
+            typeSource, java.time.Instant.now(), java.time.Instant.now())
     uploadCBS(h2Connection, pgConnection, department, input.projectionName as String, typeSource)
 }
