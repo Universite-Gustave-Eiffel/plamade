@@ -632,7 +632,11 @@ CREATE TABLE ROAD_NOISE_LEVEL_RANGES(cbstype varchar, period varchar, noiselevel
 }
 
 /**
- * Generates exposure statistics from facade exposure data
+ * Generates exposure statistics from facade exposure data.
+ *
+ * <p>Health exposure bands start at 55 dB Lden and 50 dB Lnight, the reporting
+ * thresholds of Directive 2002/49/EC, Annex VI.</p>
+ *
  * @param h2Connection H2 database connection
  * @param cpiPerPersonPerYear Incidence proportion of ischemic heart disease per person per year
  * @param population Population count
@@ -645,8 +649,8 @@ static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, dou
     // Create the expected ranges (5dB step) for the original EXPO
 
     def rangeSql = generateNoiseRangesSql(
-            35.0,
-            30.0,
+            55.0,
+            50.0,
             5,
             75.0,
             70.0,
@@ -690,7 +694,11 @@ static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, dou
 }
 
 /**
- * Generates exposure statistics by step
+ * Generates exposure statistics by step.
+ *
+ * <p>Exposure classes start at 55 dB Lden and 50 dB Lnight
+ * (Directive 2002/49/EC, Annex VI).</p>
+ *
  * @param h2Connection Database connection
  * @param step Step size (in the aggregation in dB for the computation of population exposures)
  * @param cpiPerPersonPerYear Incidence proportion of ischemic heart disease per person per year
@@ -701,8 +709,8 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
                                             NoiseSource source = NoiseSource.ROAD, boolean computeCpi = true) {
 
     def rangeSql = generateNoiseRangesSql(
-            35.0,
-            30.0,
+            55.0,
+            50.0,
             step,
             75.0,
             70.0,

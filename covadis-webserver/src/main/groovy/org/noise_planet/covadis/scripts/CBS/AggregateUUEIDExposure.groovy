@@ -299,17 +299,19 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 FROM receiver_ranked r
                 GROUP BY r.idbat
             ),
+            -- Health exposure bands start at 55 dB Lden and 50 dB Lnight
+            -- (Directive 2002/49/EC, Annex VI reporting thresholds).
             ranges AS (
                 SELECT 'LD'::text AS indicetype,
                        gs::double precision         AS noiselevel_start,
                        (gs + 1)::double precision   AS noiselevel_end,
                        (gs + 0.5)::double precision AS noiselevel_mid
-                FROM generate_series(35, 74) AS gs
+                FROM generate_series(55, 74) AS gs
                 UNION ALL
                 SELECT 'LD', 75.0::double precision, 200.0::double precision, 75.5::double precision
                 UNION ALL
                 SELECT 'LN', gs::double precision, (gs + 1)::double precision, (gs + 0.5)::double precision
-                FROM generate_series(30, 69) AS gs
+                FROM generate_series(50, 69) AS gs
                 UNION ALL
                 SELECT 'LN', 70.0::double precision, 200.0::double precision, 70.5::double precision
             ),
@@ -472,22 +474,20 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             INSERT INTO ${outputExpoTable}
                 (pk, batch_name, uueids, noiselevel, people, dwellings,
                  hospitals, schools, ha, hsd, indicetype)
+            -- Five-dB summary bands also start at 55 dB Lden and 50 dB Lnight
+            -- (Directive 2002/49/EC, Annex VI reporting thresholds).
             WITH ranges5 AS (
                 SELECT 'LD'::text AS indicetype,
                        gs::double precision          AS noiselevel_start,
                        (gs + 5)::double precision    AS noiselevel_end,
                        (gs + 2.5)::double precision  AS noiselevel_mid,
                        CASE gs
-                           WHEN 35 THEN 'Lden3539'
-                           WHEN 40 THEN 'Lden4044'
-                           WHEN 45 THEN 'Lden4549'
-                           WHEN 50 THEN 'Lden5054'
                            WHEN 55 THEN 'Lden5559'
                            WHEN 60 THEN 'Lden6064'
                            WHEN 65 THEN 'Lden6569'
                            WHEN 70 THEN 'Lden7074'
                        END AS noiselevel
-                FROM generate_series(35, 70, 5) AS gs
+                FROM generate_series(55, 70, 5) AS gs
                 UNION ALL
                 SELECT 'LD', 75.0::double precision, 200.0::double precision,
                        77.5::double precision, 'LdenGreaterThan75'
@@ -497,16 +497,12 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                        (gs + 5)::double precision,
                        (gs + 2.5)::double precision,
                        CASE gs
-                           WHEN 30 THEN 'Lnight3034'
-                           WHEN 35 THEN 'Lnight3539'
-                           WHEN 40 THEN 'Lnight4044'
-                           WHEN 45 THEN 'Lnight4549'
                            WHEN 50 THEN 'Lnight5054'
                            WHEN 55 THEN 'Lnight5559'
                            WHEN 60 THEN 'Lnight6064'
                            WHEN 65 THEN 'Lnight6569'
                        END
-                FROM generate_series(30, 65, 5) AS gs
+                FROM generate_series(50, 65, 5) AS gs
                 UNION ALL
                 SELECT 'LN', 70.0::double precision, 200.0::double precision,
                        72.5::double precision, 'LnightGreaterThan70'
