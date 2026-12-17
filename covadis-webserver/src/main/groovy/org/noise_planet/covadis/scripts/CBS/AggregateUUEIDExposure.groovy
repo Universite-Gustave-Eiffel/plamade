@@ -280,12 +280,12 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                            ROW_NUMBER() OVER (
                                PARTITION BY r.idbat
                                ORDER BY r.lden DESC NULLS LAST,
-                                        ST_X(r.the_geom), ST_Y(r.the_geom), r.copy_id
+                                        ST_X(r.the_geom), ST_Y(r.the_geom), ST_Z(r.the_geom), r.copy_id
                            ) AS rn_lden,
                            ROW_NUMBER() OVER (
                                PARTITION BY r.idbat
                                ORDER BY r.ln DESC NULLS LAST,
-                                        ST_X(r.the_geom), ST_Y(r.the_geom), r.copy_id
+                                        ST_X(r.the_geom), ST_Y(r.the_geom), ST_Z(r.the_geom), r.copy_id
                            ) AS rn_ln
                     FROM receiver_expanded r
                 ) rl
@@ -294,8 +294,8 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                 SELECT r.idbat,
                        MAX(r.lden) AS max_lden,
                        MAX(r.ln)   AS max_ln,
-                       COUNT(*) FILTER (WHERE r.rank_lden <= 0.5) AS nb_top_lden,
-                       COUNT(*) FILTER (WHERE r.rank_ln   <= 0.5) AS nb_top_ln
+                       COUNT(*) FILTER (WHERE r.rank_lden < 0.5) AS nb_top_lden,
+                       COUNT(*) FILTER (WHERE r.rank_ln   < 0.5) AS nb_top_ln
                 FROM receiver_ranked r
                 GROUP BY r.idbat
             ),
@@ -381,7 +381,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                               AND r.lden <  rg.noiselevel_end
                 WHERE ba.nb_logts_c > 1
                   AND ba.pop > 0
-                  AND r.rank_lden <= 0.5
+                  AND r.rank_lden < 0.5
                 GROUP BY ba.insee_dep, rg.noiselevel_start
             ),
             collective_ln AS (
@@ -398,7 +398,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
                               AND r.ln <  rg.noiselevel_end
                 WHERE ba.nb_logts_c > 1
                   AND ba.pop > 0
-                  AND r.rank_ln <= 0.5
+                  AND r.rank_ln < 0.5
                 GROUP BY ba.insee_dep, rg.noiselevel_start
             ),
             collective_exposure AS (

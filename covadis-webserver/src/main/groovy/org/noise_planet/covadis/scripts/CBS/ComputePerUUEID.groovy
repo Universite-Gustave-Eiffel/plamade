@@ -728,10 +728,10 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
           SELECT _ROWID_ AS rid,
                  -- Formula: (Row_Number - 1) / (Total_Rows - 1)
                  -- NULLIF protects against Division by Zero if a building has only 1 point
-                 CAST(ROW_NUMBER() OVER (PARTITION BY pkbat ORDER BY lden DESC) - 1 AS DOUBLE) / 
+                 CAST(ROW_NUMBER() OVER (PARTITION BY pkbat ORDER BY lden DESC, _ROWID_) - 1 AS DOUBLE) / 
                    NULLIF(COUNT(*) OVER (PARTITION BY pkbat) - 1, 0) AS calculated_lden,
                  
-                 CAST(ROW_NUMBER() OVER (PARTITION BY pkbat ORDER BY ln DESC) - 1 AS DOUBLE) / 
+                 CAST(ROW_NUMBER() OVER (PARTITION BY pkbat ORDER BY ln DESC, _ROWID_) - 1 AS DOUBLE) / 
                    NULLIF(COUNT(*) OVER (PARTITION BY pkbat) - 1, 0) AS calculated_ln
           FROM FACADE_EXPO
         ) AS s
@@ -778,25 +778,25 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
                  (indicetype = 'LN' AND FL.LN >= noiselevel_start AND FL.LN < noiselevel_end)) AND erps_nature is null);
         -- Update collective dwellings people using the lden and ln rank (keeping 50% of most exposed receivers)        
         UPDATE EXPOSURE_RANGES SET people = people 
-             + COALESCE((SELECT sum(b.POP::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_lden <= 0.5 and AFE.pkbat=FE.pkbat)) popshare
+             + COALESCE((SELECT sum(b.POP::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_lden < 0.5 and AFE.pkbat=FE.pkbat)) popshare
               FROM FACADE_EXPO FE INNER JOIN BUILDINGS B ON (FE.pkbat = B.pk) 
-              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_lden <= 0.5 and
+              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_lden < 0.5 and
                indicetype = 'LD' AND FE.LDEN >= noiselevel_start AND FE.LDEN < noiselevel_end), 0);
         UPDATE EXPOSURE_RANGES SET people = people 
-             + COALESCE((SELECT sum(b.POP::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_ln <= 0.5 and AFE.pkbat=FE.pkbat)) popshare
+             + COALESCE((SELECT sum(b.POP::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_ln < 0.5 and AFE.pkbat=FE.pkbat)) popshare
               FROM FACADE_EXPO FE INNER JOIN BUILDINGS B ON (FE.pkbat = B.pk) 
-              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_ln <= 0.5 and
+              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_ln < 0.5 and
                indicetype = 'LN' AND FE.LN >= noiselevel_start AND FE.LN < noiselevel_end), 0);
         -- Update collective dwellings appartments using the lden and ln rank (keeping 50% of most exposed receivers)        
         UPDATE EXPOSURE_RANGES SET dwellings = dwellings 
-             + COALESCE((SELECT sum(b.NB_LOGTS_C::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_lden <= 0.5 and AFE.pkbat=FE.pkbat)) popshare
+             + COALESCE((SELECT sum(b.NB_LOGTS_C::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_lden < 0.5 and AFE.pkbat=FE.pkbat)) popshare
               FROM FACADE_EXPO FE INNER JOIN BUILDINGS B ON (FE.pkbat = B.pk) 
-              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_lden <= 0.5 and
+              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_lden < 0.5 and
                indicetype = 'LD' AND FE.LDEN >= noiselevel_start AND FE.LDEN < noiselevel_end), 0);
         UPDATE EXPOSURE_RANGES SET dwellings = dwellings 
-             + COALESCE((SELECT sum(b.NB_LOGTS_C::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_ln <= 0.5 and AFE.pkbat=FE.pkbat)) popshare
+             + COALESCE((SELECT sum(b.NB_LOGTS_C::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_ln < 0.5 and AFE.pkbat=FE.pkbat)) popshare
               FROM FACADE_EXPO FE INNER JOIN BUILDINGS B ON (FE.pkbat = B.pk) 
-              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_ln <= 0.5 and
+              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_ln < 0.5 and
                indicetype = 'LN' AND FE.LN >= noiselevel_start AND FE.LN < noiselevel_end), 0);
         """)
 
