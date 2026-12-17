@@ -5,6 +5,7 @@ import org.h2gis.api.EmptyProgressVisitor;
 import org.h2gis.utilities.JDBCUtilities;
 import org.junit.jupiter.api.Test;
 import org.noise_planet.covadis.scripts.CBS.ComputePerUUEID;
+import org.noise_planet.covadis.scripts.CBS.NoiseSource;
 import org.noise_planet.covadis.scripts.JDBCTestCase;
 import org.noise_planet.covadis.webserver.utilities.ScriptUtilities;
 import org.noise_planet.noisemodelling.scripts.Geometric_Tools.Enrich_DEM_with_rail;
@@ -107,6 +108,43 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
             assertTrue(rs.next());
             // Expected value extracted from the Acoucité computation sheet
             assertEquals(30.3107871703154, rs.getFloat("CPI"), 0.01);
+            assertEquals(57482.775, rs.getFloat("HA"), 0.01);
+            assertEquals(13454.849, rs.getFloat("HSD"), 0.01);
+            assertFalse(rs.next());
+        }
+    }
+
+    @Test
+    public void testComputeRailHealthStatistics() throws SQLException {
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute("RUNSCRIPT FROM '" + Objects.requireNonNull(TestCBSH2ScriptsSide.class.getResource("testGenerateHealthStatistics.sql")).getFile() + "'");
+        }
+
+        ComputePerUUEID.generateHealthStatistics(connection, 0.001377, 500000, NoiseSource.CONVENTIONAL_TRAIN);
+
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT CPI, HA, HSD FROM EXPO_GLOBAL")) {
+            assertTrue(rs.next());
+            assertNull(rs.getObject("CPI"));
+            assertEquals(66667.4525, rs.getDouble("HA"), 0.01);
+            assertEquals(27247.7045, rs.getDouble("HSD"), 0.01);
+            assertFalse(rs.next());
+        }
+    }
+
+    @Test
+    public void testComputeRoadHealthStatisticsWithoutCpi() throws SQLException {
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute("RUNSCRIPT FROM '" + Objects.requireNonNull(TestCBSH2ScriptsSide.class.getResource("testGenerateHealthStatistics.sql")).getFile() + "'");
+        }
+
+        ComputePerUUEID.generateHealthStatistics(connection, 0.001377, 500000, NoiseSource.ROAD, false);
+
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT CPI, HA, HSD, TOTAL_POP FROM EXPO_GLOBAL")) {
+            assertTrue(rs.next());
+            assertNull(rs.getObject("CPI"));
+            assertNull(rs.getObject("TOTAL_POP"));
             assertEquals(57482.775, rs.getFloat("HA"), 0.01);
             assertEquals(13454.849, rs.getFloat("HSD"), 0.01);
             assertFalse(rs.next());
