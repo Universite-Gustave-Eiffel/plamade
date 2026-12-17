@@ -730,12 +730,19 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
                      t.rank_ln = COALESCE(s.calculated_ln, 0.0);
         CREATE INDEX ON FACADE_EXPO(pkbat, rank_lden);
         CREATE INDEX ON FACADE_EXPO(pkbat, rank_ln);
-        -- compute max level per building
+        -- compute max level per residential individual building
         DROP TABLE IF EXISTS FACADE_EXPO_MAX_LEVEL;
         CREATE TABLE FACADE_EXPO_MAX_LEVEL AS 
-            SELECT B.IDBAT, B.erps_nature, COALESCE(B.POP, 0) POP, MAX(LDEN) LDEN, MAX(LN) LN  
+            SELECT B.IDBAT, COALESCE(B.POP, 0) POP, MAX(LDEN) LDEN, MAX(LN) LN  
             FROM FACADE_EXPO F INNER JOIN BUILDINGS B ON ( F.pkbat = B.pk )
-            WHERE B.erps_nature IS NOT NULL or B.nb_logts_c = 1 GROUP BY B.IDBAT, B.erps_nature, B.POP;
+            WHERE B.erps_nature IS NULL and B.nb_logts_c = 1 GROUP BY B.IDBAT, B.POP;
+        -- compute max level per ERP building
+        DROP TABLE IF EXISTS FACADE_EXPO_ERP_MAX_LEVEL;
+        CREATE TABLE FACADE_EXPO_ERP_MAX_LEVEL AS
+            SELECT COALESCE(B.iderps, B.IDBAT) IDERPS, B.IDBAT, B.erps_nature, MAX(LDEN) LDEN, MAX(LN) LN
+            FROM FACADE_EXPO F INNER JOIN BUILDINGS B ON ( F.pkbat = B.pk )
+            WHERE B.erps_nature IS NOT NULL
+            GROUP BY COALESCE(B.iderps, B.IDBAT), B.IDBAT, B.erps_nature;
         -- Create range tables
         ${rangeSql}
 
@@ -748,44 +755,44 @@ static def generateExposureStatisticsByStep(Connection h2Connection, double step
          SELECT noiselevel, 0, 0, 0, 0, 0, 0, 0, 0.0,
              period, noiselevel_start, noiselevel_end, noiselevel_mid
          FROM ROAD_NOISE_LEVEL_RANGES WHERE cbstype = 'A';
-        -- Update individual dwellings/schools/hospitals count from FACADE_EXPO_MAX_LEVEL table
+        -- Update individual residential dwellings and people from FACADE_EXPO_MAX_LEVEL table
         UPDATE EXPOSURE_RANGES SET dwellings = dwellings
              + (SELECT COUNT(*) FROM FACADE_EXPO_MAX_LEVEL FL WHERE 
                  ((indicetype = 'LD' AND FL.LDEN >= noiselevel_start AND FL.LDEN < noiselevel_end) OR
                  (indicetype = 'LN' AND FL.LN >= noiselevel_start AND FL.LN < noiselevel_end)) AND POP > 0),
                  hospitals = hospitals
-             + (SELECT COUNT(*) FROM FACADE_EXPO_MAX_LEVEL FL WHERE 
+             + (SELECT COUNT(DISTINCT FL.IDERPS) FROM FACADE_EXPO_ERP_MAX_LEVEL FL WHERE 
                  ((indicetype = 'LD' AND FL.LDEN >= noiselevel_start AND FL.LDEN < noiselevel_end) OR
                  (indicetype = 'LN' AND FL.LN >= noiselevel_start AND FL.LN < noiselevel_end)) AND erps_nature = 'santé et social'),
                  schools = schools
-             + (SELECT COUNT(*) FROM FACADE_EXPO_MAX_LEVEL FL WHERE 
+             + (SELECT COUNT(DISTINCT FL.IDERPS) FROM FACADE_EXPO_ERP_MAX_LEVEL FL WHERE 
                  ((indicetype = 'LD' AND FL.LDEN >= noiselevel_start AND FL.LDEN < noiselevel_end) OR
                  (indicetype = 'LN' AND FL.LN >= noiselevel_start AND FL.LN < noiselevel_end)) AND erps_nature = 'Enseignement'),
                  people = people
              + (SELECT COALESCE(SUM(pop), 0) FROM FACADE_EXPO_MAX_LEVEL FL WHERE 
                  ((indicetype = 'LD' AND FL.LDEN >= noiselevel_start AND FL.LDEN < noiselevel_end) OR
-                 (indicetype = 'LN' AND FL.LN >= noiselevel_start AND FL.LN < noiselevel_end)) AND erps_nature is null);
+                 (indicetype = 'LN' AND FL.LN >= noiselevel_start AND FL.LN < noiselevel_end)));
         -- Update collective dwellings people using the lden and ln rank (keeping 50% of most exposed receivers)        
         UPDATE EXPOSURE_RANGES SET people = people 
              + COALESCE((SELECT sum(b.POP::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_lden <= 0.5 and AFE.pkbat=FE.pkbat)) popshare
               FROM FACADE_EXPO FE INNER JOIN BUILDINGS B ON (FE.pkbat = B.pk) 
-              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_lden <= 0.5 and
+              WHERE B.erps_nature IS NULL and NB_LOGTS_C > 1 and pop > 0 and FE.rank_lden <= 0.5 and
                indicetype = 'LD' AND FE.LDEN >= noiselevel_start AND FE.LDEN < noiselevel_end), 0);
         UPDATE EXPOSURE_RANGES SET people = people 
              + COALESCE((SELECT sum(b.POP::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_ln <= 0.5 and AFE.pkbat=FE.pkbat)) popshare
               FROM FACADE_EXPO FE INNER JOIN BUILDINGS B ON (FE.pkbat = B.pk) 
-              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_ln <= 0.5 and
+              WHERE B.erps_nature IS NULL and NB_LOGTS_C > 1 and pop > 0 and FE.rank_ln <= 0.5 and
                indicetype = 'LN' AND FE.LN >= noiselevel_start AND FE.LN < noiselevel_end), 0);
         -- Update collective dwellings appartments using the lden and ln rank (keeping 50% of most exposed receivers)        
         UPDATE EXPOSURE_RANGES SET dwellings = dwellings 
              + COALESCE((SELECT sum(b.NB_LOGTS_C::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_lden <= 0.5 and AFE.pkbat=FE.pkbat)) popshare
               FROM FACADE_EXPO FE INNER JOIN BUILDINGS B ON (FE.pkbat = B.pk) 
-              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_lden <= 0.5 and
+              WHERE B.erps_nature IS NULL and NB_LOGTS_C > 1 and pop > 0 and FE.rank_lden <= 0.5 and
                indicetype = 'LD' AND FE.LDEN >= noiselevel_start AND FE.LDEN < noiselevel_end), 0);
         UPDATE EXPOSURE_RANGES SET dwellings = dwellings 
              + COALESCE((SELECT sum(b.NB_LOGTS_C::float/(select count(*) from FACADE_EXPO AFE where AFE.rank_ln <= 0.5 and AFE.pkbat=FE.pkbat)) popshare
               FROM FACADE_EXPO FE INNER JOIN BUILDINGS B ON (FE.pkbat = B.pk) 
-              WHERE NB_LOGTS_C > 1 and pop > 0 and FE.rank_ln <= 0.5 and
+              WHERE B.erps_nature IS NULL and NB_LOGTS_C > 1 and pop > 0 and FE.rank_ln <= 0.5 and
                indicetype = 'LN' AND FE.LN >= noiselevel_start AND FE.LN < noiselevel_end), 0);
         """)
 
@@ -1780,7 +1787,7 @@ static fetchBuildings(Map input, Connection pgConnection, String extractionEnvel
     Logger logger = LoggerFactory.getLogger(this.class)
     logger.info("Fetch buildings..")
     def projectionName = input.projectionName
-    def tableQuery = """SELECT ST_Force2D(b.geom3d) as the_geom, b.bat_haut as height, b.idbat, COALESCE(p.pop_bat, 0) as pop, COALESCE(b.nb_logts_c, 0) as nb_logts_c, b.bat_idtopo, bs.erps_nature
+    def tableQuery = """SELECT ST_Force2D(b.geom3d) as the_geom, b.bat_haut as height, b.idbat, COALESCE(p.pop_bat, 0) as pop, COALESCE(b.nb_logts_c, 0) as nb_logts_c, b.bat_idtopo, bs.erps_nature, s.iderps
              FROM cbs_uge_input.c_batiment_s_${projectionName} b 
                 LEFT JOIN cbs_uge_input.c_population_${projectionName} p ON b.idbat = p.idbat  
                 LEFT JOIN cbs_uge_input.c_correspond_batiment_batimentsensible_${projectionName} s ON b.idbat = s.idbat

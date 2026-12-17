@@ -25,6 +25,9 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
     static final String U2 = "TEST_AGG_U2";
     static final String BAT_A = "TEST_AGG_A";
     static final String BAT_B = "TEST_AGG_B";
+    static final String BAT_ERP1 = "TEST_AGG_ERP1";
+    static final String BAT_ERP2 = "TEST_AGG_ERP2";
+    static final String BAT_SCHOOL = "TEST_AGG_SCHOOL";
     static final String BATCH = "TEST_AGG_BATCH";
 
     @BeforeAll
@@ -99,6 +102,24 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
                     assertTrue(rs.next());
                     assertEquals(14, rs.getInt(1));
                 }
+                try (Statement st = pgConnection.createStatement();
+                     ResultSet rs = st.executeQuery(
+                             "SELECT SUM(hospitals), SUM(schools) FROM " + outputExpoTable +
+                                     " WHERE batch_name = '" + BATCH +
+                                     "' AND indicetype = 'LD'")) {
+                    assertTrue(rs.next());
+                    assertEquals(1, rs.getInt(1));
+                    assertEquals(1, rs.getInt(2));
+                }
+                try (Statement st = pgConnection.createStatement();
+                     ResultSet rs = st.executeQuery(
+                             "SELECT SUM(hospitals), SUM(schools) FROM " + outputExpoTable +
+                                     " WHERE batch_name = '" + BATCH +
+                                     "' AND indicetype = 'LN'")) {
+                    assertTrue(rs.next());
+                    assertEquals(1, rs.getInt(1));
+                    assertEquals(1, rs.getInt(2));
+                }
             } finally {
                 cleanTestRows(pgConnection);
                 try (Statement st = pgConnection.createStatement()) {
@@ -162,6 +183,9 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
                         "VALUES (ST_Multi(ST_GeomFromText(?, 2154)), ?, ?)")) {
             addBuilding(ps, 100, BAT_A, 1);
             addBuilding(ps, 200, BAT_B, 4);
+            addBuilding(ps, 250, BAT_ERP1, 2);
+            addBuilding(ps, 260, BAT_ERP2, 1);
+            addBuilding(ps, 270, BAT_SCHOOL, 1);
             ps.executeBatch();
         }
         try (PreparedStatement ps = pgConnection.prepareStatement(
@@ -172,6 +196,15 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
             ps.setString(1, BAT_B);
             ps.setDouble(2, 10);
             ps.addBatch();
+            ps.setString(1, BAT_ERP1);
+            ps.setDouble(2, 5);
+            ps.addBatch();
+            ps.setString(1, BAT_ERP2);
+            ps.setDouble(2, 7);
+            ps.addBatch();
+            ps.setString(1, BAT_SCHOOL);
+            ps.setDouble(2, 9);
+            ps.addBatch();
             ps.executeBatch();
         }
         try (Statement st = pgConnection.createStatement()) {
@@ -179,6 +212,11 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
             st.execute("INSERT INTO cbs_uge_input.nm_departement_2154 (insee_dep, the_geom) VALUES " +
                     "('T01', ST_MakeEnvelope(0, -100, 150, 100, 2154)), " +
                     "('T02', ST_MakeEnvelope(150, -100, 300, 100, 2154))");
+            st.execute("INSERT INTO cbs_uge_input.c_batimentsensible_hexa (iderps, erps_nature) VALUES " +
+                    "('TEST_AGG_H1', 'santé et social'), ('TEST_AGG_S1', 'Enseignement')");
+            st.execute("INSERT INTO cbs_uge_input.c_correspond_batiment_batimentsensible_hexa (idbat, iderps) VALUES " +
+                    "('TEST_AGG_ERP1', 'TEST_AGG_H1'), ('TEST_AGG_ERP2', 'TEST_AGG_H1'), " +
+                    "('TEST_AGG_SCHOOL', 'TEST_AGG_S1')");
         }
     }
 
@@ -205,6 +243,11 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
             addFacade(ps, 200, BAT_B, U2, 65, 55);
             addFacade(ps, 201, BAT_B, U1, 55, 45);
             addFacade(ps, 201, BAT_B, U2, 55, 45);
+            // ERP buildings must not contribute to residential people/dwellings.
+            addFacade(ps, 250, BAT_ERP1, U1, 65, 55);
+            addFacade(ps, 251, BAT_ERP1, U1, 55, 45);
+            addFacade(ps, 260, BAT_ERP2, U1, 65, 55);
+            addFacade(ps, 270, BAT_SCHOOL, U1, 60, 50);
             ps.executeBatch();
         }
     }
@@ -223,10 +266,11 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
     private static void cleanTestRows(Connection pgConnection) throws SQLException {
         try (Statement st = pgConnection.createStatement()) {
             st.execute("DELETE FROM cbs_uge_output.facade_expo_hexa WHERE uueid IN ('" + U1 + "', '" + U2 + "')");
-            st.execute("DELETE FROM cbs_uge_input.c_population_hexa WHERE idbat IN ('" + BAT_A + "', '" + BAT_B + "')");
-            st.execute("DELETE FROM cbs_uge_input.c_batiment_s_hexa WHERE idbat IN ('" + BAT_A + "', '" + BAT_B + "')");
+            String buildingFilter = "'" + BAT_A + "', '" + BAT_B + "', '" + BAT_ERP1 + "', '" + BAT_ERP2 + "', '" + BAT_SCHOOL + "'";
+            st.execute("DELETE FROM cbs_uge_input.c_population_hexa WHERE idbat IN (" + buildingFilter + ")");
+            st.execute("DELETE FROM cbs_uge_input.c_batiment_s_hexa WHERE idbat IN (" + buildingFilter + ")");
             st.execute("DELETE FROM cbs_uge_input.c_correspond_batiment_batimentsensible_hexa " +
-                    "WHERE idbat IN ('" + BAT_A + "', '" + BAT_B + "')");
+                    "WHERE idbat IN (" + buildingFilter + ")");
             st.execute("DELETE FROM cbs_uge_input.c_batimentsensible_hexa WHERE iderps LIKE 'TEST_AGG%'");
             st.execute("DELETE FROM cbs_uge_input.nm_departement_2154 WHERE insee_dep IN ('T01', 'T02')");
         }
