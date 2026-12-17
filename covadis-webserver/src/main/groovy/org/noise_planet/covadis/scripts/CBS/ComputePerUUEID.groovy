@@ -452,11 +452,20 @@ static mergeOutputRaysTable(DataSource h2DataSource, Map input, String posSol) {
     }
 }
 /**
- * Upload the content of the facade exposure table to PostGIS
- * @param h2Connection Local h2 connection
+ * Upload the UUEID exposure tables to PostGIS.
+ *
+ * <p>The per-infrastructure {@code expo_global} table only exposes
+ * {@code uueid}, {@code nutscode}, {@code ha} and {@code hsd}. CPI and
+ * {@code total_pop} depend on the total population and are reported only at
+ * department level (Directive 2002/49/EC, Annex VI).</p>
+ *
+ * @param h2Connection Local H2 connection
  * @param pgConnection Remote PostGIS connection
  * @param uueid Infrastructure identifier
+ * @param nutsCode NUTS code of the department
  * @param projectionName Projection name ex: hexa
+ * @param beginTime Start of the computation
+ * @param endTime End of the computation
  */
 static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnection, String uueid, String nutsCode, String projectionName, Instant beginTime, Instant endTime) {
     Logger logger = LoggerFactory.getLogger(Thread.currentThread().getName())
@@ -519,8 +528,11 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
             DELETE FROM cbs_uge_output.expo_global WHERE uueid = '$uueid';
         """, pgConnection, new EmptyProgressVisitor(), logger)
     }
+    // EXPO_GLOBAL is shared with the department pipeline, where CPI and total_pop
+    // are required. At infrastructure (UUEID) level, Directive 2002/49/EC Annex VI
+    // only reports annoyance and sleep disturbance: keep ha/hsd only.
     try( Statement st = h2Connection.createStatement()
-         ResultSet rs = st.executeQuery("""SELECT '$uueid' uueid, '$nutsCode' nutscode , CPI, HA, HSD, TOTAL_POP FROM EXPO_GLOBAL""")) {
+         ResultSet rs = st.executeQuery("""SELECT '$uueid' uueid, '$nutsCode' nutscode, HA, HSD FROM EXPO_GLOBAL""")) {
         PostGISUtilities.copyResultSetToDatabase(h2Connection, rs, pgConnection,
                 "cbs_uge_output.expo_global", false, batchSize)
     }
@@ -531,10 +543,8 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
             COMMENT ON TABLE cbs_uge_output.expo_global IS 'Global exposure table for each infrastructure';
             COMMENT ON COLUMN cbs_uge_output.expo_global.uueid IS 'Unique Infrastructure Identifier';
             COMMENT ON COLUMN cbs_uge_output.expo_global.nutscode IS 'NUTS Code';
-            COMMENT ON COLUMN cbs_uge_output.expo_global.cpi IS 'Nombre de personnes affectées par les cardiopathies ischémiques';
             COMMENT ON COLUMN cbs_uge_output.expo_global.ha IS 'Nombre de personnes affectées par la forte gêne';
             COMMENT ON COLUMN cbs_uge_output.expo_global.hsd IS 'Nombre de personnes affectées par les fortes perturbations du sommeil';
-            COMMENT ON COLUMN cbs_uge_output.expo_global.total_pop IS 'Population totale pour le calcul des indicateurs';
         """, pgConnection, new EmptyProgressVisitor(), logger)
     }
 
