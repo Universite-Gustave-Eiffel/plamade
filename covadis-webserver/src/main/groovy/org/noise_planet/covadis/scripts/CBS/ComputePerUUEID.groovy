@@ -457,8 +457,7 @@ static mergeOutputRaysTable(DataSource h2DataSource, Map input, String posSol) {
  * <p>The per-infrastructure {@code expo_global} table only exposes
  * {@code uueid}, {@code nutscode}, {@code ha} and {@code hsd}. CPI and
  * {@code total_pop} depend on the total population and are reported only at
- * department level (Directive 2002/49/EC, Annex VI). Legacy {@code cpi} and
- * {@code total_pop} columns are dropped when an existing table is reused.</p>
+ * department level (Directive 2002/49/EC, Annex VI).</p>
  *
  * @param h2Connection Local H2 connection
  * @param pgConnection Remote PostGIS connection
@@ -525,12 +524,8 @@ static def uploadIndicatorsTables(Connection h2Connection, Connection pgConnecti
 
     tableExists = JDBCUtilities.tableExists(pgConnection, "cbs_uge_output.expo_global")
     if(tableExists) {
-        // Drop legacy per-UUEID CPI/total_pop columns so existing databases match
-        // the infrastructure reporting schema (Directive 2002/49/EC, Annex VI).
         DataBaseUtilities.parseScript("""
             DELETE FROM cbs_uge_output.expo_global WHERE uueid = '$uueid';
-            ALTER TABLE cbs_uge_output.expo_global DROP COLUMN IF EXISTS cpi;
-            ALTER TABLE cbs_uge_output.expo_global DROP COLUMN IF EXISTS total_pop;
         """, pgConnection, new EmptyProgressVisitor(), logger)
     }
     // EXPO_GLOBAL is shared with the department pipeline, where CPI and total_pop
