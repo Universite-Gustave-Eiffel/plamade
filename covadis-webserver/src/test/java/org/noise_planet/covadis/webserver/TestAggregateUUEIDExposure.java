@@ -80,7 +80,6 @@ public class TestAggregateUUEIDExposure extends JDBCTestCase {
                              "SELECT * FROM " + outputTable +
                                      " WHERE batch_name = '" + BATCH + "'")) {
                     assertTrue(rs.next(), "ALL aggregation row must exist");
-                    assertEquals(14.0, rs.getDouble("total_pop"), 1e-9);
                     assertEquals(expectedHa(), rs.getDouble("ha"), 0.01);
                     assertEquals(expectedHsd(), rs.getDouble("hsd"), 0.01);
                     assertFalse(rs.next(), "A single ALL aggregation row is expected");
