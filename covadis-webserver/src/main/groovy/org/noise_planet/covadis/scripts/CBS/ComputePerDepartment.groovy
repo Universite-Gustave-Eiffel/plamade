@@ -268,7 +268,7 @@ def computeForDepartment(String department, DataSource h2DataSource, Connection 
         ComputePerUUEID.fetchAtmosphericPeriodFromStations(input, pgConnection, extractionEnvelopeGeometry.centroid, h2Connection, new EmptyProgressVisitor())
     }
     def checkedCodeDept = department.length() < 3 ? department.padLeft(3, '0') : department
-    if (pgSql.firstRow("SELECT 1 FROM cbs_uge_input.CPI WHERE codedept = $checkedCodeDept" as String) == null) {
+    if (pgSql.firstRow("SELECT 1 FROM cbs_uge_input.CPI WHERE codedept = $checkedCodeDept") == null) {
         throw new IllegalArgumentException("No CPI data for department '${checkedCodeDept}'")
     }
     // Separate propagation for roads and rails but common input data
