@@ -74,6 +74,18 @@ public class TestCBSH2ScriptsSide extends JDBCTestCase {
             assertEquals(1, rs.getInt("SCHOOLS"));
         }
 
+        // Health exposure bands start at 55 dB Lden and 50 dB Lnight
+        try(Statement stmt = connection.createStatement();
+            ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM EXPO WHERE noiselevel IN ('Lden3539', 'Lden5054', 'Lnight3034', 'Lnight4549')");) {
+            assertTrue(rs.next());
+            assertEquals(0, rs.getInt(1));
+        }
+        try(Statement stmt = connection.createStatement();
+            ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM EXPOSURE_RANGES WHERE (indicetype = 'LD' AND noiselevel_start < 55) OR (indicetype = 'LN' AND noiselevel_start < 50)");) {
+            assertTrue(rs.next());
+            assertEquals(0, rs.getInt(1));
+        }
+
         //EXPO_GLOBAL
         try(Statement stmt = connection.createStatement();
             ResultSet rs = stmt.executeQuery("SELECT HA, HSD, CPI FROM EXPO_GLOBAL");) {

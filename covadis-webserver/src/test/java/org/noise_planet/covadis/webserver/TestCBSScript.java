@@ -450,12 +450,12 @@ public class TestCBSScript extends JDBCTestCase {
             assertNotEquals(0, resultSet.getInt("CPT"));
         }
 
+        // Health exposure bands start at 55 dB Lden and 50 dB Lnight
         try(Connection pgConnection = pgDataSource.getConnection();
             Statement statement = pgConnection.createStatement();
-            ResultSet resultSet = statement.executeQuery("SELECT schools, area from cbs_uge_output.expo where pk = 'RL_FR_00_07800432_Lnight4044';")) {
+            ResultSet resultSet = statement.executeQuery("SELECT COUNT(*) CPT FROM cbs_uge_output.expo where pk = 'RL_FR_00_07800432_Lnight4044';")) {
             assertTrue(resultSet.next());
-            assertEquals(1, resultSet.getInt("schools"));
-            assertTrue(resultSet.getFloat("area") > 0);
+            assertEquals(0, resultSet.getInt("CPT"));
         }
     }
 

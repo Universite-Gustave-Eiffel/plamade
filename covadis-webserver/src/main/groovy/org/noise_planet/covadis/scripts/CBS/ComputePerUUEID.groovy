@@ -643,8 +643,8 @@ static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, dou
     // Create the expected ranges (5dB step) for the original EXPO
 
     def rangeSql = generateNoiseRangesSql(
-            35.0,
-            30.0,
+            55.0,
+            50.0,
             5,
             75.0,
             70.0,
@@ -698,8 +698,8 @@ static def generateExposureStatisticsFromFacadeExpo(Connection h2Connection, dou
 static def generateExposureStatisticsByStep(Connection h2Connection, double step, double cpiPerPersonPerYear, int population) {
 
     def rangeSql = generateNoiseRangesSql(
-            35.0,
-            30.0,
+            55.0,
+            50.0,
             step,
             75.0,
             70.0,
