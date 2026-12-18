@@ -1155,7 +1155,7 @@ private static void processIsoContouring(Connection conn, ProgressVisitor progre
         WHERE B.isolabel IS NOT NULL;
         -- Insert standard isophones value from contouring noise map
         INSERT INTO ISOPHONES(the_geom, area, period, noiselevel, cbstype, typesource) 
-        SELECT ST_Multi(ST_Union(ST_Accum(THE_GEOM))) THE_GEOM, SUM(st_area(the_geom)) / 1e6 area, 
+        SELECT ST_Multi(ST_Accum(THE_GEOM)) THE_GEOM, SUM(st_area(the_geom)) / 1e6 area, 
                '$period', $noiseLevelExpr, '$cbsType', '$typeSource'
         FROM CONTOURING_NOISE_MAP 
         WHERE $filter 
