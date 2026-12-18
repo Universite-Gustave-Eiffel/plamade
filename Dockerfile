@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y libarchive-tools python3 && rm -rf /var
 COPY . /build/
 
 # Run your commands
-RUN mvn package && \
+RUN mvn package -P-use-snapshots && \
     mkdir noisemodelling && \
     bsdtar -xvf covadis-webserver/target/*.zip --strip-components=1 -C noisemodelling
 
