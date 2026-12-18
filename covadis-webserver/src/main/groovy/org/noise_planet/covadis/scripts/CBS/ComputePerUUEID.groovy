@@ -95,6 +95,14 @@ inputs = [
                 description: 'Upload the table cbs_uge_output.RECEIVERS_LEVEL_POS containing the noise levels of all receivers (lot of rows)',
                 type       : Boolean.class,
                 default    : false
+        ],
+        use_snapshot: [
+                name       : 'Snapshot NoiseModelling container',
+                title      : 'Use the snapshot version of NoiseModelling on the slurm HPC instead of the latest release',
+                description: 'Use the snapshot version of NoiseModelling on the slurm HPC instead of the latest release. ' +
+                        'This option is only used when running the noise propagation on the HPC cluster.',
+                default    : false,
+                type       : Boolean.class
         ]
 ]
 
@@ -1612,7 +1620,8 @@ static def runSimulation(Map inputs, Map mainConfiguration, DataSource h2DataSou
                                confDiffHorizontal            : mainConfiguration.confdiffhorizontal,
                                configuration_name            : configurationName,
                                key_password                  : keyPassword,
-                               slurm_task_count              : slurmTaskCount
+                               slurm_task_count              : slurmTaskCount,
+                               use_snapshot                  : inputs.getOrDefault("use_snapshot", false)
         ],
                 stepsProgress)
     }
