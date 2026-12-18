@@ -82,6 +82,14 @@ inputs = [
                 allowedValues: ["Roads and Rails", "Roads", "Rails"],
                 default      : 'Roads and Rails',
                 type         : String.class
+        ],
+        use_snapshot: [
+                name       : 'Snapshot NoiseModelling container',
+                title      : 'Use the snapshot version of NoiseModelling on the slurm HPC instead of the latest release',
+                description: 'Use the snapshot version of NoiseModelling on the slurm HPC instead of the latest release. ' +
+                        'This option is only used when running the noise propagation on the HPC cluster.',
+                default    : false,
+                type       : Boolean.class
         ]
 ]
 

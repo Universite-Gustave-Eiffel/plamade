@@ -296,7 +296,13 @@ inputs = [
                 description: 'Number of parallel jobs for the computation on the Slurm server. Default value: <b>8</b>',
                 min        : 0, max: 1,
                 type       : Integer.class
-        ]
+        ],
+        use_snapshot: [
+                name       : 'Snapshot NoiseModelling container',
+                title      : 'Use the snapshot version of NoiseModelling on the slurm HPC instead of the latest release',
+                description: 'Use the snapshot version of NoiseModelling on the slurm HPC instead of the latest release',
+                default    : false,
+                type       : Boolean.class]
 ]
 
 outputs = [
@@ -310,16 +316,27 @@ outputs = [
 
 @Field
 int POLL_SLURM_STATUS_TIME = 5000
+
+@Field
+static String NOISEMODELLING_URL_SNAPSHOT = "docker://ghcr.io/universite-gustave-eiffel/noisemodelling:main"
+
+@Field
+static String NOISEMODELLING_URL_RELEASE = "docker://ghcr.io/universite-gustave-eiffel/noisemodelling:sha-0e8a0b627be02d0c77a244393ed5265a296d6bf9"
+
+
 /**
  * Main run function
  * @param dataSource
  * @param inputs
  * @return
  */
+
 @CompileStatic
 def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
     ProgressVisitor progress = mainProgress.subProcess(3)
-    def noiseModellingDownloadURL = "docker://ghcr.io/universite-gustave-eiffel/noisemodelling:main"
+    boolean useSnapshot = inputs.containsKey("use_snapshot") && inputs.use_snapshot
+    def noiseModellingDownloadURL = useSnapshot ? NOISEMODELLING_URL_SNAPSHOT : NOISEMODELLING_URL_RELEASE
+
     String jobIdentifier = Thread.currentThread().name
     // Create a logger with the thread name as it contains the Job identifier
     def logger = LoggerFactory.getLogger(jobIdentifier)
@@ -345,7 +362,7 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
         slurmSession.connect()
         def scpClient = ScpClientCreator.instance().createScpClient(slurmSession.getSession())
 
-        setupNoiseModelling(slurmSession, noiseModellingDownloadURL)
+        setupNoiseModelling(slurmSession, noiseModellingDownloadURL, !useSnapshot)
 
         slurmConfig.serverWorkspaceFolder = createRemoteWorkspace(slurmSession, jobIdentifier)
 
@@ -540,28 +557,31 @@ static Map<String, String> parseSkopeoInspectOutput(List<String> shaOutput) {
     return [sha: remoteSha, digest: digest]
 }
 
-private static void setupNoiseModelling(SlurmSession slurmSession, String nmUrl) {
+private static void setupNoiseModelling(SlurmSession slurmSession, String nmUrl, boolean forceVersion) {
     def logger = LoggerFactory.getLogger(Thread.currentThread().name)
-    
-    // 1. Get the Remote SHA (Git commit hash) using Skopeo running inside a Singularity container
-    String skopeoUrl = nmUrl.startsWith("docker://") ? nmUrl : "docker://$nmUrl"
-    def skopeoCmd = "module load singularity/singularity-3.9.5 && singularity run docker://quay.io/skopeo/stable:latest inspect $skopeoUrl"
-    
-    def shaOutput = slurmSession.runCommand(skopeoCmd, false)
-    
-    Map<String, String> parsedSha = parseSkopeoInspectOutput(shaOutput)
-    String remoteSha = parsedSha.get("sha")
-    String digest = parsedSha.get("digest")
 
-    if (remoteSha) {
-        logger.info("Targeting NoiseModelling Image $digest Git SHA: $remoteSha")
-        // Update nmUrl to reference the specific commit tag to bypass singularity cache (compare the tag only) and ensure latest version
-        // Expected format: docker://ghcr.io/owner/image:sha-abcdef...
-        // Strip the tag from the last colon (e.g. docker://ghcr.io/owner/image:tag -> docker://ghcr.io/owner/image)
-        String baseUrl = nmUrl.substring(0, nmUrl.lastIndexOf(":"))
-        nmUrl = "${baseUrl}:sha-${remoteSha}"
-    } else {
-        logger.info("Could not extract SHA digest via Skopeo container.")
+    if(!forceVersion) {
+        // Do not use the version specified in the nmUrl, use the last published version on the docker image repository
+        // 1. Get the Remote SHA (Git commit hash) using Skopeo running inside a Singularity container
+        String skopeoUrl = nmUrl.startsWith("docker://") ? nmUrl : "docker://$nmUrl"
+        def skopeoCmd = "module load singularity/singularity-3.9.5 && singularity run docker://quay.io/skopeo/stable:latest inspect $skopeoUrl"
+
+        def shaOutput = slurmSession.runCommand(skopeoCmd, false)
+
+        Map<String, String> parsedSha = parseSkopeoInspectOutput(shaOutput)
+        String remoteSha = parsedSha.get("sha")
+        String digest = parsedSha.get("digest")
+
+        if (remoteSha) {
+            logger.info("Targeting NoiseModelling Image $digest Git SHA: $remoteSha")
+            // Update nmUrl to reference the specific commit tag to bypass singularity cache (compare the tag only) and ensure latest version
+            // Expected format: docker://ghcr.io/owner/image:sha-abcdef...
+            // Strip the tag from the last colon (e.g. docker://ghcr.io/owner/image:tag -> docker://ghcr.io/owner/image)
+            String baseUrl = nmUrl.substring(0, nmUrl.lastIndexOf(":"))
+            nmUrl = "${baseUrl}:sha-${remoteSha}"
+        } else {
+            logger.info("Could not extract SHA digest via Skopeo container.")
+        }
     }
 
     // 2. Perform the pull
@@ -570,6 +590,10 @@ private static void setupNoiseModelling(SlurmSession slurmSession, String nmUrl)
     if (!isRemoteFileExists(slurmSession, "~/noisemodelling.sif")) {
         throw new IllegalStateException("NoiseModelling image not found after pulling it")
     }
+
+    // Print the noisemodelling version
+    slurmSession.runCommand("module load singularity/singularity-3.9.5 && singularity exec ~/noisemodelling.sif /srv/noisemodelling/bin/ScriptRunner -v", true)
+
 }
 
 private static File exportDatabase(DataSource dataSource, Map inputs) {
