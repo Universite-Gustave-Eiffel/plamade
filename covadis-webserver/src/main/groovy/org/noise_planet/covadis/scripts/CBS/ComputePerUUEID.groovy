@@ -33,6 +33,7 @@ import org.slf4j.LoggerFactory
 
 import javax.sql.DataSource
 import java.sql.Connection
+import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.Statement
 import java.time.Instant
@@ -186,6 +187,10 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         def tempDirectory = File.createTempDir()
         try {
             uueids.each {
+                if (isUUEIDAlreadyComputed(pgConnection, it, input)) {
+                    logger.info("UUEID {} is already computed, skipping", it)
+                    return
+                }
                 // Create a local H2 database for this task
                 DataSource h2DataSource = DatabaseManagement.createH2DataSource(tempDirectory.getAbsolutePath() ,
                         "h2_${it}", "sa", "sa", "", true)
@@ -222,6 +227,49 @@ static void listUUEID(String uueid, Sql sql, Map input, ArrayList<String> idList
         }
     } else {
         idList.add(uueid)
+    }
+}
+
+/**
+ * Check if the computation outputs for the given UUEID are already stored in PostGIS.
+ * The receiver rays mode only exports debug tables to the local H2 database, so it is never skipped.
+ * @param pgConnection Connection to the PostGIS database
+ * @param uueid Infrastructure identifier
+ * @param input Input parameters
+ * @return true if all required output tables already contain results for this UUEID
+ */
+static boolean isUUEIDAlreadyComputed(Connection pgConnection, String uueid, Map input) {
+    if (input.containsKey("receiver_rays") && (input.receiver_rays as String).length() > 0) {
+        return false
+    }
+    String projectionName = input.projectionName as String
+    List<String> requiredTables = [
+            "cbs_uge_output.CBS_${projectionName}",
+            "cbs_uge_output.facade_expo_${projectionName}",
+            "cbs_uge_output.expo",
+            "cbs_uge_output.expo_global"
+    ]
+    Object uploadReceiversLevel = input.get("upload_receivers_level")
+    if (uploadReceiversLevel != null && Boolean.parseBoolean(uploadReceiversLevel.toString())) {
+        requiredTables.add("cbs_uge_output.receivers_level_pos")
+    }
+    for (String tableName : requiredTables) {
+        if (!JDBCUtilities.tableExists(pgConnection, tableName)) {
+            return false
+        }
+    }
+    // expo and expo_global always contain rows for a fully computed UUEID,
+    // unlike facade_expo or CBS which may legitimately be empty when nothing is exposed.
+    return tableContainsUUEID(pgConnection, "cbs_uge_output.expo", uueid)
+            && tableContainsUUEID(pgConnection, "cbs_uge_output.expo_global", uueid)
+}
+
+static boolean tableContainsUUEID(Connection pgConnection, String tableName, String uueid) {
+    try (PreparedStatement st = pgConnection.prepareStatement("SELECT 1 FROM ${tableName} WHERE uueid = ? LIMIT 1")) {
+        st.setString(1, uueid)
+        try (ResultSet rs = st.executeQuery()) {
+            return rs.next()
+        }
     }
 }
 
