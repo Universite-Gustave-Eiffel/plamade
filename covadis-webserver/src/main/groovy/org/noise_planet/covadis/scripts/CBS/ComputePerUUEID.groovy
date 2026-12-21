@@ -184,32 +184,45 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             throw new IllegalArgumentException("No match for the provided uueid '${input.uueid_pattern}'")
         }
 
+        List<String> failedUUEIDs = new ArrayList<>()
         def tempDirectory = File.createTempDir()
         try {
             uueids.each {
-                if (isUUEIDAlreadyComputed(pgConnection, it, input)) {
-                    logger.info("UUEID {} is already computed, skipping", it)
-                    return
-                }
-                // Create a local H2 database for this task
-                DataSource h2DataSource = DatabaseManagement.createH2DataSource(tempDirectory.getAbsolutePath() ,
-                        "h2_${it}", "sa", "sa", "", true)
+                DataSource h2DataSource = null
                 try {
+                    if (isUUEIDAlreadyComputed(pgConnection, it, input)) {
+                        logger.info("UUEID {} is already computed, skipping", it)
+                        return
+                    }
+                    // Create a local H2 database for this task
+                    h2DataSource = DatabaseManagement.createH2DataSource(tempDirectory.getAbsolutePath() ,
+                            "h2_${it}", "sa", "sa", "", true)
                     logger.info("Create database for UUEID: $it in directory: $tempDirectory")
                     copyConfigurationTables(h2DataSource, connection)
                     computeForUUEID(it, h2DataSource, pgConnection, stepsProgress, input, mainConfiguration, codeDeptToNuts)
 
                     copyRaysTableToMainConnection(h2DataSource, input, connection)
+                } catch (Exception ex) {
+                    logger.error("Computation failed for UUEID ${it}, skipping to next UUEID", ex)
+                    failedUUEIDs.add(it)
                 } finally {
                     // Delete the database file
-                    if(h2DataSource instanceof Closeable) {
-                        ((Closeable) h2DataSource).close()
+                    try {
+                        if(h2DataSource instanceof Closeable) {
+                            ((Closeable) h2DataSource).close()
+                        }
+                    } catch (Exception closeEx) {
+                        logger.error("Failed to close H2 database for UUEID ${it}", closeEx)
                     }
                     new File(tempDirectory, "h2_${it}.mv.db").delete()
                 }
             }
         } finally {
             tempDirectory.deleteDir()
+        }
+
+        if (!failedUUEIDs.isEmpty()) {
+            logger.error("Computation completed with ${failedUUEIDs.size()} failed UUEID(s): ${failedUUEIDs.join(', ')}")
         }
 
         // Return results
@@ -1214,10 +1227,8 @@ private static void processIsoContouring(Connection conn, ProgressVisitor progre
         SELECT ST_Multi(ST_Accum(THE_GEOM)) THE_GEOM, SUM(st_area(the_geom)) / 1e6 area, 
                '$period', $noiseLevelExpr, '$cbsType', '$typeSource'
         FROM CONTOURING_NOISE_MAP 
-        WHERE $filter 
+        WHERE $filter AND ($noiseLevelExpr) IS NOT NULL
         GROUP BY ISOLABEL;
-        -- Remove isophones with null values in noiselevel
-        DELETE FROM ISOPHONES WHERE noiselevel IS NULL;
     """, conn, new EmptyProgressVisitor(), logger)
 }
 
