@@ -398,6 +398,31 @@ public class TestCBSScript extends JDBCTestCase {
             assertTrue(resultSet.getFloat("area") > 0);
         }
 
+        Timestamp firstEndTime;
+        try(Connection pgConnection = pgDataSource.getConnection();
+            Statement statement = pgConnection.createStatement();
+            ResultSet resultSet = statement.executeQuery("SELECT endtime FROM cbs_uge_output.expo WHERE uueid='RD_FR_00_0781651' LIMIT 1")) {
+            assertTrue(resultSet.next());
+            firstEndTime = resultSet.getTimestamp("endtime");
+        }
+
+        // Running the same UUEID again must skip the computation and keep existing results
+        new ComputePerUUEID().exec(connection,
+                Map.of("projectionName", "hexa",
+                        "uueid_pattern", "RD_FR_00_0781651",
+                        "conf", 1,
+                        "configuration_name", "local",
+                        "slurm_task_count", 1,
+                        "key_password", config.sshKeyPassword),
+                new EmptyProgressVisitor());
+
+        try(Connection pgConnection = pgDataSource.getConnection();
+            Statement statement = pgConnection.createStatement();
+            ResultSet resultSet = statement.executeQuery("SELECT endtime FROM cbs_uge_output.expo WHERE uueid='RD_FR_00_0781651' LIMIT 1")) {
+            assertTrue(resultSet.next());
+            assertEquals(firstEndTime, resultSet.getTimestamp("endtime"));
+        }
+
     }
 
 
