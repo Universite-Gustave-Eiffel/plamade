@@ -39,6 +39,7 @@ import java.sql.Statement
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CancellationException
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicLong
 import java.util.regex.Matcher
 import java.util.regex.Pattern
@@ -323,6 +324,9 @@ static String NOISEMODELLING_URL_SNAPSHOT = "docker://ghcr.io/universite-gustave
 @Field
 static String NOISEMODELLING_URL_RELEASE = "docker://ghcr.io/universite-gustave-eiffel/noisemodelling:sha-0e8a0b627be02d0c77a244393ed5265a296d6bf9"
 
+@Field
+static final Semaphore DOWNLOAD_SEMAPHORE = new Semaphore(Math.max(1, Integer.getInteger("covadis.slurm.maxParallelDownloads", 2)))
+
 
 /**
  * Main run function
@@ -429,23 +433,33 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
             for (FileAttributes file : files) {
                 remoteFiles.add(new File(slurmConfig.serverWorkspaceFolder, file.fileName).getPath())
             }
-            temporaryDataDir = Files.createTempDirectory(getDateString())
-            logger.info("Download remote sql files..")
-            downloadFiles(scpClient, remoteFiles.toArray(new String[0]), temporaryDataDir, progress)
-            // merge sql files
-            List<String> filesToImport = new ArrayList<>()
-            for (FileAttributes file : files) {
-                filesToImport.add(new File(temporaryDataDir.toFile(), file.fileName).getPath())
-            }
-            // Transfer results into a single table
-            try (Connection connection = dataSource.connection) {
-                // Drop current output table if it already exists
-                connection.createStatement().execute("DROP TABLE IF EXISTS ${NoiseMapDatabaseParameters.DEFAULT_RECEIVERS_LEVEL_TABLE_NAME}")
-                // Import the first file as usual
-                logger.info("Load SQL file")
-                FileUtilities.runSqlDump(filesToImport, connection, progress, true, logger, new ReceiversQueryFilter())
-                // Create the primary key
-                connection.createStatement().execute("ALTER TABLE ${NoiseMapDatabaseParameters.DEFAULT_RECEIVERS_LEVEL_TABLE_NAME} ADD PRIMARY KEY(IDRECEIVER, PERIOD);")
+            boolean downloadSlotAcquired = false
+            try {
+                logger.info("Waiting for an available download slot..")
+                DOWNLOAD_SEMAPHORE.acquire()
+                downloadSlotAcquired = true
+                temporaryDataDir = Files.createTempDirectory(getDateString())
+                logger.info("Download remote sql files..")
+                downloadFiles(scpClient, remoteFiles.toArray(new String[0]), temporaryDataDir, progress)
+                // merge sql files
+                List<String> filesToImport = new ArrayList<>()
+                for (FileAttributes file : files) {
+                    filesToImport.add(new File(temporaryDataDir.toFile(), file.fileName).getPath())
+                }
+                // Transfer results into a single table
+                try (Connection connection = dataSource.connection) {
+                    // Drop current output table if it already exists
+                    connection.createStatement().execute("DROP TABLE IF EXISTS ${NoiseMapDatabaseParameters.DEFAULT_RECEIVERS_LEVEL_TABLE_NAME}")
+                    // Import the first file as usual
+                    logger.info("Load SQL file")
+                    FileUtilities.runSqlDump(filesToImport, connection, progress, true, logger, new ReceiversQueryFilter())
+                    // Create the primary key
+                    connection.createStatement().execute("ALTER TABLE ${NoiseMapDatabaseParameters.DEFAULT_RECEIVERS_LEVEL_TABLE_NAME} ADD PRIMARY KEY(IDRECEIVER, PERIOD);")
+                }
+            } finally {
+                if (downloadSlotAcquired) {
+                    DOWNLOAD_SEMAPHORE.release()
+                }
             }
             // remove remote slurm working folder
             // some safe conditions before running this command
