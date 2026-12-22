@@ -184,13 +184,21 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             throw new IllegalArgumentException("No match for the provided uueid '${input.uueid_pattern}'")
         }
 
+        boolean checkComputed = !Boolean.parseBoolean(input.get("_skip_computed_check")?.toString())
+        Set<String> alreadyComputedUUEIDs = null
+        if (checkComputed && uueids.size() > 1) {
+            alreadyComputedUUEIDs = getAlreadyComputedUUEIDs(pgConnection, input)
+        }
+
         List<String> failedUUEIDs = new ArrayList<>()
         def tempDirectory = File.createTempDir()
         try {
             uueids.each {
                 DataSource h2DataSource = null
                 try {
-                    if (isUUEIDAlreadyComputed(pgConnection, it, input)) {
+                    boolean alreadyComputed = checkComputed && (alreadyComputedUUEIDs != null ?
+                            alreadyComputedUUEIDs.contains(it) : isUUEIDAlreadyComputed(pgConnection, it, input))
+                    if (alreadyComputed) {
                         logger.info("UUEID {} is already computed, skipping", it)
                         return
                     }
@@ -284,6 +292,55 @@ static boolean tableContainsUUEID(Connection pgConnection, String tableName, Str
             return rs.next()
         }
     }
+}
+
+/**
+ * Return the set of UUEIDs already present in both expo and expo_global.
+ * The tables are scanned once instead of issuing several metadata and row queries per UUEID.
+ * @param pgConnection Connection to the PostGIS database
+ * @param input Input parameters
+ * @return Set of computed UUEIDs, or an empty set if required tables are missing or receiver rays mode is used
+ */
+static Set<String> getAlreadyComputedUUEIDs(Connection pgConnection, Map input) {
+    if (input.containsKey("receiver_rays") && (input.receiver_rays as String).length() > 0) {
+        return new HashSet<>()
+    }
+    String projectionName = input.projectionName as String
+    List<String> requiredTables = [
+            "cbs_uge_output.CBS_${projectionName}",
+            "cbs_uge_output.facade_expo_${projectionName}",
+            "cbs_uge_output.expo",
+            "cbs_uge_output.expo_global"
+    ]
+    Object uploadReceiversLevel = input.get("upload_receivers_level")
+    if (uploadReceiversLevel != null && Boolean.parseBoolean(uploadReceiversLevel.toString())) {
+        requiredTables.add("cbs_uge_output.receivers_level_pos")
+    }
+    for (String tableName : requiredTables) {
+        if (!JDBCUtilities.tableExists(pgConnection, tableName)) {
+            return new HashSet<>()
+        }
+    }
+    Set<String> computed = queryDistinctUUEIDs(pgConnection, "cbs_uge_output.expo")
+    if (computed.isEmpty()) {
+        return computed
+    }
+    computed.retainAll(queryDistinctUUEIDs(pgConnection, "cbs_uge_output.expo_global"))
+    return computed
+}
+
+static Set<String> queryDistinctUUEIDs(Connection pgConnection, String tableName) {
+    Set<String> result = new HashSet<>()
+    try (Statement st = pgConnection.createStatement();
+         ResultSet rs = st.executeQuery("SELECT DISTINCT uueid FROM ${tableName}")) {
+        while (rs.next()) {
+            String uueid = rs.getString(1)
+            if (uueid != null) {
+                result.add(uueid)
+            }
+        }
+    }
+    return result
 }
 
 static void copyRaysTableToMainConnection(HikariDataSource h2DataSource, Map input, Connection connection) {
