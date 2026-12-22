@@ -136,17 +136,17 @@ def exec(DataSource dataSource, Map input, ProgressVisitor progress) {
         ProgressVisitor uueidProgress = progress.subProcess(uueids.size())
         List<String> pendingUUEIDs = new ArrayList<>()
         int skippedCount = 0
-        uueids.eachWithIndex { String uueid, int index ->
-            Map singleInput = new HashMap(input)
-            singleInput.put("uueid_pattern", uueid)
-            if (ComputePerUUEID.isUUEIDAlreadyComputed(pgConnection, uueid, singleInput)) {
-                logger.info("UUEID {}/{} already computed, skipping: {}", index + 1, uueids.size(), uueid)
+        logger.info("Pre-scanning {} UUEID(s) against already computed results..", uueids.size())
+        Set<String> alreadyComputedUUEIDs = ComputePerUUEID.getAlreadyComputedUUEIDs(pgConnection, input)
+        uueids.each { String uueid ->
+            if (alreadyComputedUUEIDs.contains(uueid)) {
                 skippedCount++
-                uueidProgress.endStep()
             } else {
                 pendingUUEIDs.add(uueid)
             }
+            uueidProgress.endStep()
         }
+        logger.info("Pre-scan finished: {} already computed, {} pending", skippedCount, pendingUUEIDs.size())
 
         if (pendingUUEIDs.isEmpty()) {
             logger.info("ALL UUEID computation finished: 0 computed, {} skipped, 0 failed", skippedCount)
@@ -192,6 +192,7 @@ def exec(DataSource dataSource, Map input, ProgressVisitor progress) {
                         try (Connection workerConnection = dataSource.getConnection()) {
                             Map singleInput = new HashMap(input)
                             singleInput.put("uueid_pattern", currentUUEID)
+                            singleInput.put("_skip_computed_check", true)
                             new ComputePerUUEID().exec(workerConnection, singleInput, new EmptyProgressVisitor())
                             return [uueid: currentUUEID]
                         } catch (Exception ex) {
