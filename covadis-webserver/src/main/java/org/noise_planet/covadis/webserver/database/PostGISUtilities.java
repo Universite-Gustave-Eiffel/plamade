@@ -55,6 +55,9 @@ public class PostGISUtilities {
         config.addDataSourceProperty("portNumbers", Integer.parseInt(port));
         config.addDataSourceProperty("databaseName", database);
         config.addDataSourceProperty("serverNames", host);
+        // Keep long-running queries alive through firewalls/NAT idle timeouts
+        config.addDataSourceProperty("tcpKeepAlive", true);
+        config.addDataSourceProperty("options", "-c tcp_keepalives_idle=60 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=6");
         config.setMaximumPoolSize(2);
         return new HikariDataSource(config);
     }
