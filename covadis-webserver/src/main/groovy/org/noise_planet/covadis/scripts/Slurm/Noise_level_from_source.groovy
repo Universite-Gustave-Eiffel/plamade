@@ -368,6 +368,7 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
 
         Map<String, Long> bytesReadInFiles = new HashMap<>()
         Path temporaryDataDir = null
+        boolean slurmJobFinished = false
         try {
             logger.info("Export database..")
             uploadFile(scpClient, new File(exportDir, "h2database.sql.gz"), slurmConfig.serverWorkspaceFolder + "/h2database.sql.gz")
@@ -419,6 +420,7 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
 
                 Thread.sleep(Math.max(1000, POLL_SLURM_STATUS_TIME - (System.currentTimeMillis() - lastPullTime)))
             }
+            slurmJobFinished = true
             // All the tasks are completed download results in a temporary directory
             List<String> output = slurmSession.runCommand(String.format("find %s/RECEIVERS_LEVEL_*.sql.gz -type f -printf \"%%s,%%f\\n\"",
                     slurmConfig.serverWorkspaceFolder), false)
@@ -450,6 +452,16 @@ def exec(DataSource dataSource, Map inputs, ProgressVisitor mainProgress) {
             if(slurmConfig.serverWorkspaceFolder && slurmConfig.serverWorkspaceFolder.trim().length() > 4) {
                 slurmSession.runCommand(String.format("rm -rfv %s", slurmConfig.serverWorkspaceFolder), true)
             }
+        } catch (Exception ex) {
+            if (!slurmJobFinished && slurmConfig.jobId > 0) {
+                try {
+                    logger.warn("Cancelling remote slurm job {}", slurmConfig.jobId)
+                    slurmSession.runCommand(String.format("scancel %d", slurmConfig.jobId), true)
+                } catch (Exception cancelEx) {
+                    logger.warn("Unable to cancel remote slurm job {}", slurmConfig.jobId, cancelEx)
+                }
+            }
+            throw ex
         } finally {
             try {
                 SlurmUtilities.logSlurmJobs(slurmSession, slurmConfig.serverWorkspaceFolder, bytesReadInFiles)

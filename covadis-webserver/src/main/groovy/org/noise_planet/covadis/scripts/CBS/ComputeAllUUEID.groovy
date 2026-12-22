@@ -97,6 +97,12 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
         pgConnection.setAutoCommit(true)
         Sql sql = new Sql(pgConnection)
 
+        boolean lockAcquired = sql.firstRow("SELECT pg_try_advisory_lock(hashtext('covadis_compute_all_uueid'))")[0] as Boolean
+        if (!lockAcquired) {
+            throw new IllegalStateException("Another ComputeAllUUEID job is already running")
+        }
+        logger.info("Acquired exclusive ComputeAllUUEID lock")
+
         List<String> uueids = new ArrayList<>()
         ComputePerUUEID.listUUEID("%", sql, input, uueids)
         uueids.sort()
@@ -105,6 +111,7 @@ def exec(Connection connection, Map input, ProgressVisitor progress) {
             logger.info("No UUEID found for projection {}", input.projectionName)
             return [result: "OK"]
         }
+        logger.info("Found {} UUEID(s) to process sequentially", uueids.size())
 
         long pauseMs = Math.max(0L, (input.get("pause_between_uueids_seconds") ?: 0) as Long) * 1000L
         ProgressVisitor uueidProgress = progress.subProcess(uueids.size())
