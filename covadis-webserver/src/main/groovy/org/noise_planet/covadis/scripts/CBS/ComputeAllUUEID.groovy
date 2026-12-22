@@ -25,7 +25,7 @@ title = 'Full NoiseModelling computation for all UUEIDs'
 description = 'Runs ComputePerUUEID for every UUEID of the selected projection. ' +
         'Already computed UUEIDs are skipped and failures are logged without stopping the remaining UUEIDs. ' +
         'UUEIDs can be processed sequentially (max_parallel_uueids=1) or in parallel with a bounded pool. ' +
-        'Slurm result downloads and imports are throttled to avoid overloading the server.'
+        'The number of concurrent Slurm result downloads is bounded by max_parallel_uueids.'
 
 inputs = [
         projectionName           : [
@@ -65,8 +65,8 @@ inputs = [
         max_parallel_uueids      : [
                 name       : 'Max parallel UUEIDs',
                 title      : 'Max parallel UUEIDs',
-                description: 'Number of UUEIDs processed concurrently. Peak Slurm nodes is max_parallel_uueids * slurm_task_count. ' +
-                        'Default 1 keeps the computation sequential.',
+                description: 'Number of UUEIDs processed concurrently. Peak Slurm nodes is max_parallel_uueids * slurm_task_count, ' +
+                        'and at most max_parallel_uueids Slurm downloads/imports run at the same time. Default 1 keeps the computation sequential.',
                 default    : 1,
                 type       : Integer.class
         ],
